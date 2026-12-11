@@ -92,10 +92,12 @@ test('AWS access key escalates to critical when a secret key sits next to it', (
 });
 
 test('context-gated rules need their keyword', () => {
-  const hex = 'sk-' + '9f8e7d6c5b4a39281706f5e4d3c2b1a0';
+  // built at run time so the repo itself holds no key-shaped literal (scripts/lint.js checks)
+  const hex32 = (k) => Array.from({ length: 32 }, (_, i) => ((i * k + 3) % 16).toString(16)).join('');
+  const hex = 'sk-' + hex32(7);
   assert.deepEqual(ids(`k="${hex}"`), []);
   assert.deepEqual(ids(`const deepseek="${hex}"`), ['deepseek-key']);
-  const mg = 'key-' + '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
+  const mg = 'key-' + hex32(5);
   assert.deepEqual(ids(`k="${mg}"`), []);
   assert.deepEqual(ids(`mailgun("${mg}")`), ['mailgun-key']);
 });
