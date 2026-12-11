@@ -58,6 +58,14 @@ export const RULES = [
           fix: 'Move Gemini calls to a server function with its own key, and remove the Generative Language API from this key in Google Cloud Console > Credentials.',
         };
       }
+      if (/maps\.googleapis|GOOGLE_MAPS|google\.maps|places|MapsApiKey|@vis\.gl\/react-google-maps/i.test(ctx)) {
+        return {
+          severity: 'low',
+          title: 'Google Maps API key (public by design)',
+          why: 'Maps keys are meant to be in the page. The risk is the same key also allowing paid APIs like Gemini, or having no website restriction.',
+          fix: 'In Google Cloud Console > Credentials, restrict this key to your website and to the Maps APIs only.',
+        };
+      }
       if (/\bprojectId\b|authDomain|firebaseapp\.com|messagingSenderId/.test(ctx)) {
         return {
           severity: 'low',
