@@ -17,7 +17,7 @@ function where(loc) {
   return `${loc.source}${loc.line ? `:${loc.line}:${loc.col}` : ''}`;
 }
 
-export function renderText(r, { verbose = false } = {}) {
+export function renderText(r, { verbose = false, compact = false } = {}) {
   const out = [];
   out.push('');
   out.push(bold(`${NAME} ${VERSION}`) + dim(` · what an attacker can see at ${r.finalUrl || r.target}`));
@@ -33,7 +33,15 @@ export function renderText(r, { verbose = false } = {}) {
     out.push(green('  Nothing exposed that this tool recognises.'));
     out.push(dim('  That is not proof of safety; see "What this can\'t see" in the README.'));
   }
-  for (const f of shown) {
+  if (compact) {
+    for (const f of shown) {
+      const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
+      const loc = f.location?.source ? shortLoc(f.location) : '';
+      out.push(`  ${tag} ${f.title}${f.masked ? dim(`  ${f.masked.replace(/ \(\d+ chars\)$/, '')}`) : ''}${loc ? dim(`  ${loc}`) : ''}`);
+    }
+    if (shown.length) out.push('');
+  }
+  for (const f of compact ? [] : shown) {
     const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
     out.push(`  ${tag} ${bold(f.title)}`);
     if (f.masked) out.push(`           ${dim('value')}  ${f.masked}${f.how && f.how !== 'plain' ? dim(`  (hidden as ${f.how})`) : ''}`);
@@ -53,6 +61,17 @@ export function renderText(r, { verbose = false } = {}) {
   for (const n of r.notes || []) out.push(dim(`  ${n}`));
   out.push('');
   return out.join('\n');
+}
+
+function shortLoc(loc) {
+  let s = loc.source;
+  try {
+    const u = new URL(s.split(' → ')[0]);
+    s = u.pathname.split('/').pop() + (s.includes(' → ') ? ` → ${s.split(' → ')[1].split('/').pop()}` : '');
+  } catch {
+    /* not a URL */
+  }
+  return s + (loc.line ? `:${loc.line}` : '');
 }
 
 export function renderJson(r) {

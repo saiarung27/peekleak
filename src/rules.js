@@ -48,8 +48,8 @@ export const RULES = [
     title: 'Google API key',
     severity: 'medium',
     re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
-    validate(m, text, index) {
-      const ctx = text.slice(Math.max(0, index - 700), index + m.length + 700);
+    validate(m, text, index, _g, { ctxText = text, ctxIndex = index } = {}) {
+      const ctx = ctxText.slice(Math.max(0, ctxIndex - 700), ctxIndex + m.length + 700);
       if (/generativelanguage\.googleapis|gemini|generateContent|GoogleGenerativeAI|GoogleGenAI/i.test(ctx)) {
         return {
           severity: 'high',

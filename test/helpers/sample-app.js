@@ -6,10 +6,10 @@
 import { createServer } from 'node:http';
 import { makeFakes } from './fakes.js';
 
-function listen(handler) {
+function listen(handler, port = 0) {
   return new Promise((resolve) => {
     const s = createServer(handler);
-    s.listen(0, '127.0.0.1', () => resolve(s));
+    s.listen(port, '127.0.0.1', () => resolve(s));
   });
 }
 
@@ -23,7 +23,7 @@ const VENDOR = (() => {
   return s + 'export{R as a};';
 })();
 
-export async function startBackend({ fakes, siteOrigin = () => '' }) {
+export async function startBackend({ fakes, siteOrigin = () => '', port = 0 }) {
   const log = [];
   const srv = await listen((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -56,7 +56,7 @@ export async function startBackend({ fakes, siteOrigin = () => '' }) {
     if (u.pathname === '/openai/v1/models') return req.headers.authorization === `Bearer ${fakes.openai}` ? J(200, { data: [] }) : J(401, {});
     if (u.pathname === '/anthropic/v1/models') return J(401, {});
     J(404, {});
-  });
+  }, port);
   const base = `http://127.0.0.1:${srv.address().port}`;
   return {
     base,
@@ -69,7 +69,7 @@ export async function startBackend({ fakes, siteOrigin = () => '' }) {
 /**
  * kind: 'leaky' (many problems) or 'clean' (public-by-design keys only, locked-down backend).
  */
-export async function startSampleApp({ kind = 'leaky', seed = 7, exposeEnv = kind === 'leaky', exposeGit = kind === 'leaky', sourceMaps = kind === 'leaky', verifyLine = null, backend = null } = {}) {
+export async function startSampleApp({ kind = 'leaky', seed = 7, exposeEnv = kind === 'leaky', exposeGit = kind === 'leaky', sourceMaps = kind === 'leaky', verifyLine = null, backend = null, port = 0 } = {}) {
   const fakes = makeFakes(seed);
   const sb = backend?.base || 'https://' + fakes.supabaseRef + '.supabase.co';
   const files = {};
@@ -130,7 +130,7 @@ export{msgs,me};`;
     if (u.pathname.startsWith('/assets/')) return res.writeHead(404).end('not found');
     // SPA fallback: every other path returns index.html with 200, like Netlify/Vercel rewrites.
     res.writeHead(200, { 'content-type': 'text/html' }).end(files['/index.html']);
-  });
+  }, port);
   const url = `http://127.0.0.1:${srv.address().port}`;
   return { url, fakes, log, files, setFile: (p, b) => (files[p] = b), close: () => new Promise((r) => srv.close(r)) };
 }

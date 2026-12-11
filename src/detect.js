@@ -27,7 +27,10 @@ export function runRules(text, { origText = text, offsetBase = null, how = 'plai
       if (looksLikePlaceholder(value)) continue;
       if (rule.id === 'env-secret-var' && PUBLIC_KEY_PATTERNS.some((p) => p.test(value))) continue;
       if (rule.minEntropy && entropy(value) < rule.minEntropy) continue;
-      if (rule.context && !rule.context.test(contextAround(text, m.index, m[0].length, 300))) continue;
+      // For decoded variants, judge context by the original file around where the literal sat.
+      const ctxText = offsetBase != null ? origText : text;
+      const ctxIndex = offsetBase ?? m.index;
+      if (rule.context && !rule.context.test(contextAround(ctxText, ctxIndex, m[0].length, 300))) continue;
 
       let out = {
         id: rule.id,
@@ -39,7 +42,7 @@ export function runRules(text, { origText = text, offsetBase = null, how = 'plai
         meta: {},
       };
       if (rule.validate) {
-        const v = rule.validate(m[0], text, m.index, m);
+        const v = rule.validate(m[0], text, m.index, m, { ctxText, ctxIndex });
         if (v === null) continue;
         if (v.titleSuffix) out.title += v.titleSuffix;
         out = { ...out, ...v, meta: { ...out.meta, ...(v.meta || {}) } };
@@ -47,7 +50,7 @@ export function runRules(text, { origText = text, offsetBase = null, how = 'plai
       }
       if (rule.escalateIfNear) {
         const e = rule.escalateIfNear;
-        const ctx = contextAround(text, m.index, m[0].length, e.within);
+        const ctx = contextAround(ctxText, ctxIndex, m[0].length, e.within);
         const near = e.re.exec(ctx);
         if (near && entropy(near[0]) >= (e.minEntropy || 0) && !looksLikePlaceholder(near[0])) {
           out.severity = e.severity;
@@ -82,7 +85,7 @@ function prefixLen(v) {
 export function scanText(text, source, { kind = 'file' } = {}) {
   const hits = runRules(text);
   for (const v of decodedVariants(text)) {
-    for (const h of runRules(v.text, { offsetBase: v.offset, how: v.how })) hits.push(h);
+    for (const h of runRules(v.text, { origText: text, offsetBase: v.offset, how: v.how })) hits.push(h);
   }
   // When two rules match the same characters, keep the more specific rule
   // (earlier in RULES) and drop the other.

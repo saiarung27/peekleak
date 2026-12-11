@@ -18,6 +18,7 @@ Options
   --json | --sarif         Machine-readable output (SARIF works with GitHub code scanning)
   --fail-on <severity>     Exit 1 if anything this bad or worse is found (default: high)
   --verbose                Also show info-level items (public-by-design keys)
+  --compact                One line per finding
   --allow-host <host>      Also fetch scripts from this host (repeatable)
   --max-requests <n>       Request budget (default 400)
   --timeout <seconds>      Per-request timeout (default 15)
@@ -39,6 +40,7 @@ export function parseArgs(argv) {
     else if (a === '--deep') o.deep = true;
     else if (a === '--check') o.check = true;
     else if (a === '--verbose') o.verbose = true;
+    else if (a === '--compact') o.compact = true;
     else if (a === '--fail-on') o.failOn = next();
     else if (a === '--allow-host') o.allowHosts.push(next());
     else if (a === '--max-requests') o.maxRequests = Number(next());
@@ -96,8 +98,11 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     }
     const isTty = stderr.isTTY && !o.format;
     let last = 0;
+    let endpoints;
+    if (process.env.PEEKLEAK_ENDPOINTS) endpoints = JSON.parse(process.env.PEEKLEAK_ENDPOINTS); // emulators / tests
     const report = await scan(o._[0], {
       deep: o.deep,
+      endpoints,
       allowHosts: o.allowHosts,
       budget: { maxRequests: o.maxRequests || 400, timeoutMs: (o.timeout || 15) * 1000 },
       onProgress: (p) => {
@@ -110,7 +115,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
         }
       },
     });
-    const text = o.format === 'json' ? renderJson(report) : o.format === 'sarif' ? renderSarif(report) : renderText(report, { verbose: o.verbose });
+    const text = o.format === 'json' ? renderJson(report) : o.format === 'sarif' ? renderSarif(report) : renderText(report, { verbose: o.verbose, compact: o.compact });
     stdout.write(text + '\n');
     if (report.errors?.length && !report.finalUrl) return 2;
     if (!report.findings.length && report.errors?.length) return 2;
