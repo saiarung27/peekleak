@@ -1,0 +1,123 @@
+import { scan } from './scan.js';
+import { renderText, renderJson, renderSarif } from './report.js';
+import { instructions, checkOwnership } from './verify.js';
+import { SEV_RANK } from './detect.js';
+import { NAME, VERSION } from './name.js';
+import { Budget } from './http.js';
+
+const HELP = `${NAME} ${VERSION}: see what an attacker can see from your app's web address.
+
+Usage
+  ${NAME} <url>                  Passive check (read-only, what any browser gets)
+  ${NAME} <url> --deep           Also test your backend rules (needs ownership proof)
+  ${NAME} verify <url>           Show how to prove you own a site
+  ${NAME} verify <url> --check   Check the proof is in place
+  ${NAME} serve [--port 7878]    Open a local web page to run checks
+
+Options
+  --json | --sarif         Machine-readable output (SARIF works with GitHub code scanning)
+  --fail-on <severity>     Exit 1 if anything this bad or worse is found (default: high)
+  --verbose                Also show info-level items (public-by-design keys)
+  --allow-host <host>      Also fetch scripts from this host (repeatable)
+  --max-requests <n>       Request budget (default 400)
+  --timeout <seconds>      Per-request timeout (default 15)
+  -v, --version | -h, --help
+
+Exit codes: 0 clean, 1 findings at or above --fail-on, 2 error.
+Only check sites you own or have permission to test.`;
+
+export function parseArgs(argv) {
+  const o = { _: [], allowHosts: [], failOn: 'high' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => {
+      if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
+      return argv[++i];
+    };
+    if (a === '--json') o.format = 'json';
+    else if (a === '--sarif') o.format = 'sarif';
+    else if (a === '--deep') o.deep = true;
+    else if (a === '--check') o.check = true;
+    else if (a === '--verbose') o.verbose = true;
+    else if (a === '--fail-on') o.failOn = next();
+    else if (a === '--allow-host') o.allowHosts.push(next());
+    else if (a === '--max-requests') o.maxRequests = Number(next());
+    else if (a === '--timeout') o.timeout = Number(next());
+    else if (a === '--port') o.port = Number(next());
+    else if (a === '-h' || a === '--help') o.help = true;
+    else if (a === '-v' || a === '--version') o.version = true;
+    else if (a.startsWith('-')) throw new Error(`Unknown option ${a}`);
+    else o._.push(a);
+  }
+  if (!(o.failOn in SEV_RANK) && o.failOn !== 'none') throw new Error('--fail-on must be critical, high, medium, low, info or none');
+  return o;
+}
+
+export async function main(argv, { stdout = process.stdout, stderr = process.stderr } = {}) {
+  let o;
+  try {
+    o = parseArgs(argv);
+  } catch (e) {
+    stderr.write(`${e.message}\n\n${HELP}\n`);
+    return 2;
+  }
+  if (o.version) {
+    stdout.write(`${VERSION}\n`);
+    return 0;
+  }
+  if (o.help || !o._.length) {
+    stdout.write(`${HELP}\n`);
+    return o.help ? 0 : 2;
+  }
+  try {
+    if (o._[0] === 'serve') {
+      const { serve } = await import('./serve.js');
+      await serve({ port: o.port || 7878, stdout });
+      return 0;
+    }
+    if (o._[0] === 'verify') {
+      const url = o._[1];
+      if (!url) throw new Error(`Usage: ${NAME} verify <url>`);
+      const { normalizeTarget } = await import('./scan.js');
+      const site = normalizeTarget(url);
+      if (o.check) {
+        const r = await checkOwnership(site, { budget: new Budget() });
+        stdout.write(r.verified ? `Verified by ${r.method} (${r.where}). Deep checks are unlocked for ${new URL(site).origin}.\n` : `Not verified yet: ${r.reason}.\n`);
+        return r.verified ? 0 : 1;
+      }
+      const ins = instructions(site);
+      stdout.write(
+        `Prove you own ${new URL(site).origin} with either one of these, then run:\n  ${NAME} verify ${site} --check\n\n` +
+          `Option 1: a file\n  Publish ${ins.file.url}\n  containing this line:\n    ${ins.file.content}\n  (Vite/Lovable/Bolt: put it in public/.well-known/${NAME}-verify.txt and redeploy.)\n\n` +
+          `Option 2: a DNS TXT record\n  Name:  ${ins.dns.name}\n  Value: ${ins.dns.content}\n\n` +
+          `The token is stored on this computer only. Anyone who can publish it controls the site.\n`,
+      );
+      return 0;
+    }
+    const isTty = stderr.isTTY && !o.format;
+    let last = 0;
+    const report = await scan(o._[0], {
+      deep: o.deep,
+      allowHosts: o.allowHosts,
+      budget: { maxRequests: o.maxRequests || 400, timeoutMs: (o.timeout || 15) * 1000 },
+      onProgress: (p) => {
+        if (!isTty) return;
+        const now = Date.now();
+        if (p.type === 'done') stderr.write('\r\x1b[K');
+        else if (now - last > 80) {
+          last = now;
+          stderr.write(`\r\x1b[K  ${p.type === 'js' ? `reading ${p.url.slice(-60)}` : p.type === 'phase' ? `checking ${p.name}…` : 'loading page…'}`);
+        }
+      },
+    });
+    const text = o.format === 'json' ? renderJson(report) : o.format === 'sarif' ? renderSarif(report) : renderText(report, { verbose: o.verbose });
+    stdout.write(text + '\n');
+    if (report.errors?.length && !report.finalUrl) return 2;
+    if (!report.findings.length && report.errors?.length) return 2;
+    if (o.failOn === 'none') return 0;
+    return report.findings.some((f) => SEV_RANK[f.severity] >= SEV_RANK[o.failOn]) ? 1 : 0;
+  } catch (e) {
+    stderr.write(`${NAME}: ${e.message}\n`);
+    return 2;
+  }
+}

@@ -1,0 +1,95 @@
+import { NAME, VERSION } from './name.js';
+
+const useColor = () => process.stdout.isTTY && !process.env.NO_COLOR && process.env.TERM !== 'dumb';
+const c = (code) => (s) => (useColor() ? `\x1b[${code}m${s}\x1b[0m` : s);
+const red = c('31;1'), yellow = c('33;1'), blue = c('36'), dim = c('2'), bold = c('1'), green = c('32;1'), magenta = c('35;1');
+
+const SEV_LABEL = {
+  critical: (s) => red(s),
+  high: (s) => magenta(s),
+  medium: (s) => yellow(s),
+  low: (s) => blue(s),
+  info: (s) => dim(s),
+};
+
+function where(loc) {
+  if (!loc) return '';
+  return `${loc.source}${loc.line ? `:${loc.line}:${loc.col}` : ''}`;
+}
+
+export function renderText(r, { verbose = false } = {}) {
+  const out = [];
+  out.push('');
+  out.push(bold(`${NAME} ${VERSION}`) + dim(` · what an attacker can see at ${r.finalUrl || r.target}`));
+  out.push('');
+  if (r.errors?.length && !r.findings.length) {
+    for (const e of r.errors) out.push(red(`Could not load ${e.url}: ${e.error}`));
+    out.push('');
+    return out.join('\n');
+  }
+  const shown = r.findings.filter((f) => verbose || f.severity !== 'info');
+  const hidden = r.findings.length - shown.length;
+  if (!shown.length) {
+    out.push(green('  Nothing exposed that this tool recognises.'));
+    out.push(dim('  That is not proof of safety; see "What this can\'t see" in the README.'));
+  }
+  for (const f of shown) {
+    const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
+    out.push(`  ${tag} ${bold(f.title)}`);
+    if (f.masked) out.push(`           ${dim('value')}  ${f.masked}${f.how && f.how !== 'plain' ? dim(`  (hidden as ${f.how})`) : ''}`);
+    if (f.detail) out.push(`           ${dim('found')}  ${f.detail}`);
+    if (f.location) out.push(`           ${dim('where')}  ${where(f.location)}${f.alsoAt?.length ? dim(` (+${f.alsoAt.length} more)`) : ''}`);
+    if (f.note) out.push(`           ${dim('note ')}  ${f.note}`);
+    out.push(`           ${dim('risk ')}  ${f.why}`);
+    out.push(`           ${dim('fix  ')}  ${f.fix}`);
+    if (f.confidence === 'medium') out.push(`           ${dim('       format match only; double-check before you rotate')}`);
+    out.push('');
+  }
+  const s = r.summary || {};
+  const parts = ['critical', 'high', 'medium', 'low'].filter((k) => s[k]).map((k) => SEV_LABEL[k](`${s[k]} ${k}`));
+  out.push(`  ${parts.length ? parts.join(dim(' · ')) : green('0 issues')}${hidden ? dim(` · ${hidden} info (use --verbose)`) : ''}`);
+  const st = r.stats || {};
+  out.push(dim(`  Checked 1 page, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
+  for (const n of r.notes || []) out.push(dim(`  ${n}`));
+  out.push('');
+  return out.join('\n');
+}
+
+export function renderJson(r) {
+  return JSON.stringify(r, null, 2);
+}
+
+const SARIF_LEVEL = { critical: 'error', high: 'error', medium: 'warning', low: 'note', info: 'none' };
+
+export function renderSarif(r) {
+  const rules = new Map();
+  for (const f of r.findings) if (!rules.has(f.id)) rules.set(f.id, { id: f.id, shortDescription: { text: f.title.replace(/ \(.*\)$/, '') }, help: { text: f.fix } });
+  return JSON.stringify(
+    {
+      $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          tool: { driver: { name: NAME, version: VERSION, informationUri: `https://github.com/saiarung27/${NAME}`, rules: [...rules.values()] } },
+          results: r.findings.map((f) => ({
+            ruleId: f.id,
+            level: SARIF_LEVEL[f.severity],
+            message: { text: `${f.title}${f.masked ? `: ${f.masked}` : ''}. ${f.why} Fix: ${f.fix}` },
+            locations: [
+              {
+                physicalLocation: {
+                  artifactLocation: { uri: f.location?.source || r.finalUrl },
+                  ...(f.location?.line ? { region: { startLine: f.location.line, startColumn: f.location.col } } : {}),
+                },
+              },
+            ],
+            partialFingerprints: f.fingerprint ? { secretSha256Prefix: f.fingerprint } : undefined,
+            properties: { severity: f.severity, confidence: f.confidence },
+          })),
+        },
+      ],
+    },
+    null,
+    2,
+  );
+}
