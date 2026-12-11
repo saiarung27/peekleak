@@ -48,6 +48,26 @@ export const RULES = [
     title: 'Google API key',
     severity: 'medium',
     re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
+    validate(m, text, index) {
+      const ctx = text.slice(Math.max(0, index - 700), index + m.length + 700);
+      if (/generativelanguage\.googleapis|gemini|generateContent|GoogleGenerativeAI|GoogleGenAI/i.test(ctx)) {
+        return {
+          severity: 'high',
+          title: 'Google API key used to call Gemini from the browser',
+          why: 'This key is in the page and the code next to it calls Gemini. Anyone can copy it and run Gemini on your bill. Leaked Gemini keys have run up five-figure bills in days.',
+          fix: 'Move Gemini calls to a server function with its own key, and remove the Generative Language API from this key in Google Cloud Console > Credentials.',
+        };
+      }
+      if (/\bprojectId\b|authDomain|firebaseapp\.com|messagingSenderId/.test(ctx)) {
+        return {
+          severity: 'low',
+          title: 'Firebase API key (public by design)',
+          why: 'Firebase keys identify your project and are meant to be public. The risk is other Google APIs (like Gemini) being enabled on the same key.',
+          fix: 'In Google Cloud Console > Credentials, restrict this key to the Firebase APIs it needs. A deep check tests whether Gemini answers it.',
+        };
+      }
+      return {};
+    },
     why: 'Public by design for Firebase and Maps, but if the Gemini API (or another paid Google API) is enabled on this key, anyone can bill you. Leaked Gemini keys have run up five-figure bills in days.',
     fix: 'In Google Cloud Console > Credentials, restrict this key to only the APIs it needs. Never enable Gemini on a key that ships to browsers.',
   },

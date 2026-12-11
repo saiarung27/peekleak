@@ -7,9 +7,9 @@
   "main": "src/index.js",
   "exports": { ".": "./src/index.js" },
   "files": ["bin", "src", "README.md", "LICENSE"],
-  "engines": { "node": ">=18.17" },
+  "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node scripts/run-tests.js",
     "bench": "node bench/evaluate.js",
     "lint": "node scripts/lint.js"
   },
