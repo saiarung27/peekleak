@@ -89,9 +89,9 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       }
       const ins = instructions(site);
       stdout.write(
-        `Prove you own ${new URL(site).origin} with either one of these, then run:\n  ${NAME} verify ${site} --check\n\n` +
-          `Option 1: a file\n  Publish ${ins.file.url}\n  containing this line:\n    ${ins.file.content}\n  (Vite/Lovable/Bolt: put it in public/.well-known/${NAME}-verify.txt and redeploy.)\n\n` +
-          `Option 2: a DNS TXT record\n  Name:  ${ins.dns.name}\n  Value: ${ins.dns.content}\n\n` +
+        `Prove you own ${new URL(site).origin}${ins.dns ? ' with either one of these' : ''}, then run:\n  ${NAME} verify ${site} --check\n\n` +
+          `${ins.dns ? 'Option 1: a file' : 'Put a file on the site'}\n  Publish ${ins.file.url}\n  containing this line:\n    ${ins.file.content}\n  (Vite/Lovable/Bolt: put it in public/.well-known/${NAME}-verify.txt and redeploy.)\n\n` +
+          (ins.dns ? `Option 2: a DNS TXT record\n  Name:  ${ins.dns.name}\n  Value: ${ins.dns.content}\n\n` : '') +
           `The token is stored on this computer only. Anyone who can publish it controls the site.\n`,
       );
       return 0;

@@ -45,6 +45,10 @@ export function tokenFor(siteUrl, { create = true } = {}) {
   return all[origin] || null;
 }
 
+function isIpOrLocal(host) {
+  return /^(localhost|.*\.localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/i.test(host);
+}
+
 export function expectedValue(token) {
   return `${NAME}-verify=${token}`;
 }
@@ -55,7 +59,8 @@ export function instructions(siteUrl) {
   return {
     value,
     file: { url: `${u.origin}${VERIFY_FILE}`, content: value },
-    dns: { name: `${VERIFY_DNS_PREFIX}.${u.hostname}`, type: 'TXT', content: value },
+    // DNS proof can't exist for an IP address or localhost.
+    dns: isIpOrLocal(u.hostname) ? null : { name: `${VERIFY_DNS_PREFIX}.${u.hostname}`, type: 'TXT', content: value },
   };
 }
 
@@ -71,7 +76,7 @@ export async function checkOwnership(siteUrl, { budget, resolveTxt = dns.resolve
     return { verified: true, method: 'file', where: `${u.origin}${VERIFY_FILE}` };
   }
   // DNS method
-  if (!/^(localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/.test(u.hostname)) {
+  if (!isIpOrLocal(u.hostname)) {
     try {
       const recs = await resolveTxt(`${VERIFY_DNS_PREFIX}.${u.hostname}`);
       if (recs.some((r) => r.join('').trim() === want)) return { verified: true, method: 'dns', where: `${VERIFY_DNS_PREFIX}.${u.hostname}` };

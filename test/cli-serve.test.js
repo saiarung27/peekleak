@@ -67,11 +67,11 @@ test('bad options exit 2 with help', async () => {
   assert.throws(() => parseArgs(['x', '--fail-on', 'bad']));
 });
 
-test('verify prints both methods and --check fails until the file is there', async () => {
+test('verify prints the file method (no DNS for an IP) and --check fails until the file is there', async () => {
   const o = cap();
   assert.equal(await main(['verify', clean.url], { stdout: o, stderr: cap() }), 0);
   const line = /(peekleak-verify=\S+)/.exec(o.text)[1];
-  assert.match(o.text, /_peekleak\.127\.0\.0\.1/);
+  assert.doesNotMatch(o.text, /DNS TXT/);
   assert.equal(await main(['verify', clean.url, '--check'], { stdout: cap(), stderr: cap() }), 1);
   clean.setFile('/.well-known/peekleak-verify.txt', line);
   const ok = cap();

@@ -37,7 +37,9 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
     for (const f of shown) {
       const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
       const loc = f.location?.source ? shortLoc(f.location) : '';
-      out.push(`  ${tag} ${f.title}${f.masked ? dim(`  ${f.masked.replace(/ \(\d+ chars\)$/, '')}`) : ''}${loc ? dim(`  ${loc}`) : ''}`);
+      let m = f.masked ? f.masked.replace(/ \(\d+ chars\)$/, '') : '';
+      if (m.length > 34) m = m.slice(0, 33) + '…';
+      out.push(`  ${tag} ${f.title}${m ? dim(`  ${m}`) : ''}${loc ? dim(`  ${loc}`) : ''}`);
     }
     if (shown.length) out.push('');
   }

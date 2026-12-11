@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { scan, renderText, renderJson, renderSarif } from '../src/index.js';
-import { tokenFor, expectedValue } from '../src/verify.js';
+import { tokenFor, expectedValue, instructions } from '../src/verify.js';
 import { startSampleApp, startBackend } from './helpers/sample-app.js';
 import { makeFakes } from './helpers/fakes.js';
 
@@ -107,6 +107,11 @@ test('deep mode with file proof tests backend rules, read-only, without reading 
   for (const l of be.log.filter((x) => x.path.startsWith('/fs/'))) assert.match(decodeURIComponent(l.search), /mask\.fieldPaths=__name__/);
   // confirmed Gemini key replaces the plain google-api-key warning for that key
   assert.equal(r.findings.filter((f) => f.id === 'google-api-key').length, 0);
+  // and a live OpenAI key replaces the plain finding, keeping its masked value
+  assert.equal(r.findings.filter((f) => f.id === 'openai-key').length, 0);
+  const live = r.findings.find((f) => f.id === 'secret-confirmed-live');
+  assert.match(live.masked, /…/);
+  assert.ok(live.fingerprint);
 });
 
 test('deep mode with DNS proof (injected resolver)', async () => {
@@ -195,4 +200,10 @@ test('bare domains get https://, other schemes are refused', async () => {
   assert.throws(() => normalizeTarget('file:///etc/passwd'));
   assert.throws(() => normalizeTarget('ftp://x.com'));
   assert.throws(() => normalizeTarget(''));
+});
+
+test('verify instructions offer DNS for a domain but not for an IP or localhost', () => {
+  assert.equal(instructions('https://shop.example.com').dns.name, '_peekleak.shop.example.com');
+  assert.equal(instructions('http://127.0.0.1:5173').dns, null);
+  assert.equal(instructions('http://localhost:3000').dns, null);
 });

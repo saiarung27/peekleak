@@ -201,7 +201,7 @@ async function deepKeys(secrets, siteOrigin, endpoints, budget) {
 }
 
 function liveKey(provider, s) {
-  return { id: 'secret-confirmed-live', kind: 'deep', severity: 'critical', confidence: 'high', title: `${provider} key is live`, detail: `${s.masked} still works (checked by listing models, which costs nothing).`, why: 'It is usable right now by anyone who views your site.', fix: 'Revoke it now.', location: s.location };
+  return { id: 'secret-confirmed-live', replaces: s.fingerprint, kind: 'deep', severity: 'critical', confidence: 'high', title: `${provider} API key, and it still works`, detail: `${s.masked} answered a free "list models" call just now.`, why: 'It is usable right now by anyone who views your site, on your bill.', fix: 'Revoke it in the provider dashboard now, then move the call to a server.', location: s.location };
 }
 
 export async function runDeep({ files, supabase, firebase, secrets, siteOrigin, budget, endpoints = {} }) {

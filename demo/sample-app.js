@@ -8,7 +8,13 @@ import { tokenFor, expectedValue } from '../src/verify.js';
 
 const seed = 7;
 let app;
-const be = await startBackend({ fakes: makeFakes(seed), siteOrigin: () => app.url, port: 54321 });
+// The Gemini key is restricted to the address the site is served at; the demo uses localhost.
+const be = await startBackend({ fakes: makeFakes(seed), siteOrigin: () => process.env.DEMO_ORIGIN || "http://localhost:5173", port: 54321 });
 app = await startSampleApp({ backend: be, seed, port: 5173 });
-if (process.argv.includes('--verified')) app.setFile('/.well-known/peekleak-verify.txt', expectedValue(tokenFor(app.url)));
+// --verified publishes the ownership file, as the site's owner would (for both
+// names of this address, since the token is per origin).
+if (process.argv.includes('--verified')) {
+  const lines = [app.url, 'http://localhost:5173'].map((o) => expectedValue(tokenFor(o)));
+  app.setFile('/.well-known/peekleak-verify.txt', lines.join('\n') + '\n');
+}
 process.stdout.write(`sample app: ${app.url}\nmock backend: ${be.base}\nPEEKLEAK_ENDPOINTS='${JSON.stringify(be.endpoints)}'\n`);

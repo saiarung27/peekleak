@@ -110,17 +110,24 @@ export async function scan(input, opts = {}) {
     if (own.verified) {
       onProgress({ type: 'phase', name: 'deep' });
       const d = await runDeep({ files: c.files, supabase, firebase, secrets: secretFindings, siteOrigin: new URL(site).origin, budget, endpoints: opts.endpoints });
-      // A confirmed Gemini key replaces the plain "Google API key" warning for the same key.
-      const replaced = new Set(d.findings.map((f) => f.replaces).filter(Boolean));
-      report.findings = report.findings.filter((f) => !(f.id === 'google-api-key' && replaced.has(f.fingerprint)));
-      for (const f of d.findings) delete f.replaces;
+      // A deep confirmation (Gemini enabled, key still live) replaces the passive
+      // finding for the same key, keeping its masked value, fingerprint and other places.
+      for (const f of d.findings) {
+        if (!f.replaces) continue;
+        const old = report.findings.find((o) => o.fingerprint === f.replaces);
+        if (old) {
+          for (const k of ['masked', 'fingerprint', 'alsoAt', 'how']) if (old[k] !== undefined && f[k] === undefined) f[k] = old[k];
+          report.findings = report.findings.filter((o) => o.fingerprint !== f.replaces);
+        }
+        delete f.replaces;
+      }
       report.findings.push(...d.findings);
       Object.assign(report.stats, d.stats);
     } else {
       report.notes.push(`Deep checks skipped: ownership not proven (${own.reason}). Run "${NAME} verify ${site}" for steps.`);
     }
   } else if (supabase.length || firebase.configs.length || secretFindings.some((s) => s.id === 'google-api-key')) {
-    report.notes.push(`This app uses a backend whose safety depends on settings that can't be seen from outside. Prove you own the site and run "${NAME} ${site} --deep" to test them.`);
+    report.notes.push(`Backend access rules can't be seen from outside. To test them, start with:`, `  ${NAME} verify ${site}`);
   }
 
   for (const f of report.findings) {

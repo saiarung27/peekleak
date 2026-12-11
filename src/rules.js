@@ -370,7 +370,7 @@ export const RULES = [
   },
   {
     id: 'env-secret-var',
-    title: 'Secret-named environment variable shipped to the browser',
+    title: 'Secret-named variable in the browser bundle',
     severity: 'medium',
     confidence: 'medium',
     // Vite / Next / CRA / Expo / Astro inline public env vars into the bundle.
