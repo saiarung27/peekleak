@@ -6,6 +6,7 @@ import { findSupabase, findFirebase, platformFindings } from './platforms.js';
 import { checkOwnership } from './verify.js';
 import { runDeep } from './deep.js';
 import { NAME, VERSION } from './name.js';
+import { isLocalHostname } from './net.js';
 
 export function normalizeTarget(input) {
   let s = String(input || '').trim();
@@ -25,7 +26,17 @@ export function normalizeTarget(input) {
 export async function scan(input, opts = {}) {
   const started = Date.now();
   const target = normalizeTarget(input);
-  const budget = new Budget(opts.budget || {});
+  // Private addresses are reachable only if the user pointed us at one.
+  const allowPrivate = !!opts.allowPrivate || isLocalHostname(new URL(target).hostname);
+  const budget = new Budget({ allowPrivate, ...(opts.budget || {}) });
+  try {
+    return await scanWith(target, budget, opts, started);
+  } finally {
+    budget.close();
+  }
+}
+
+async function scanWith(target, budget, opts, started) {
   const onProgress = opts.onProgress || (() => {});
   onProgress({ type: 'start', url: target });
 

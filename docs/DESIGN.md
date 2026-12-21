@@ -83,10 +83,13 @@ The main bias: positives are generated, so recall measures robustness to hiding,
 
 ## Tests
 
-78 tests, about 4 seconds, all against local servers:
+94 tests, about 5 seconds, all against local servers:
 
 - rule tests for every provider, with negatives for each;
 - obfuscation tests for each decoding pass;
 - end-to-end tests against a Vite-like sample app (leaky and clean variants) and a mock Supabase/Firebase/Gemini/OpenAI backend that records every request, so "read-only" and "no rows downloaded" are asserted, not hoped;
 - safety tests: pathological inputs with time limits, thousands of random mutations, hostile source maps, and a property test that no output format ever contains a planted secret;
-- CLI and web UI tests, including the real binary, exit codes, and host/origin/token checks.
+- CLI and web UI tests, including the real binary, exit codes, and host/origin/token checks;
+- network safety tests: private, reserved and IPv4-embedded IPv6 addresses refused, DNS answers that turn private mid-scan refused before any connection, redirects into private addresses, CONNECT proxies and `NO_PROXY`, decompression bombs, slow and broken servers, and terminal escape sequences in scanned content.
+
+Outside the unit tests, `scripts/pack-check.js` inspects what `npm publish` would upload and `scripts/e2e-packed.js` installs the packed tarball into a clean prefix and runs the installed command and `npx` against the sample app. CI runs both on Linux, Windows and macOS.

@@ -1,0 +1,42 @@
+# Publishes to npm when a GitHub release is published (tag vX.Y.Z), with npm
+# provenance so anyone can check the package was built from this repo.
+# Needs: the repo to be public (provenance requires it) and either an
+# NPM_TOKEN secret (granular token, publish rights on peekleak) or npm
+# trusted publishing configured for this workflow on npmjs.com.
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm provenance / trusted publishing
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: tag must match package.json version
+        run: |
+          v="$(node -p 'require("./package.json").version')"
+          test "${GITHUB_REF_NAME}" = "v${v}" || { echo "tag ${GITHUB_REF_NAME} does not match version v${v}"; exit 1; }
+      - run: npm run lint
+      - run: npm test
+      - run: npm run pack:check
+      - run: node scripts/e2e-packed.js
+      - name: publish
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

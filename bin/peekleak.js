@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-import { main } from '../src/cli.js';
-
+// Checked before anything else loads, so an old Node gets a clear message
+// instead of a syntax error from newer code.
 const [major] = process.versions.node.split('.').map(Number);
-if (major < 20) {
-  process.stderr.write('peekleak needs Node.js 20 or newer.\n');
+if (major < 22) {
+  process.stderr.write(`peekleak needs Node.js 22 or newer (this is ${process.version}).\n`);
   process.exit(2);
 }
-main(process.argv.slice(2)).then((code) => {
-  process.exitCode = code;
-});
+const { main } = await import('../src/cli.js');
+process.exitCode = await main(process.argv.slice(2));

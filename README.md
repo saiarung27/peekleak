@@ -12,7 +12,7 @@ You built an app with Lovable, Bolt, v0, Cursor or Replit, wired it to Supabase 
 npx peekleak https://your-app.example.com
 ```
 
-No install, no account, no dependencies, nothing sent anywhere except to your own site. It needs Node 20 or newer.
+No install, no account, no dependencies, nothing sent anywhere except to your own site. It needs Node 22 or newer. To keep it around, `npm install -g peekleak` and run `peekleak <url>`.
 
 > Only check sites you own or have permission to test.
 
@@ -63,6 +63,8 @@ peekleak <url> --fail-on critical
 peekleak serve                 # a local web page on 127.0.0.1 to run checks from the browser
 ```
 
+Other options: `--verbose` (also show public-by-design keys), `--allow-host <host>` (also read scripts from another host you own, such as a CDN), `--max-requests <n>`, `--timeout <seconds>`, `--allow-private` (see Safety). `peekleak --help` lists them all.
+
 Secrets are never printed in full, in any format: you see the first few characters, the last four, the length and a short fingerprint so you can tell which key to rotate. Every output format is tested for this.
 
 Exit codes: `0` nothing at or above `--fail-on` (default `high`), `1` findings, `2` the site could not be checked. That makes it a one-line deploy check:
@@ -102,25 +104,33 @@ A clean result is not proof of safety. peekleak cannot see:
 Two limits of the safety design, stated plainly:
 
 - **The ownership check is a seatbelt, not a lock.** The tool is open source, and the deep checks only use keys your site already hands to every visitor, so anyone determined can run the same requests. The check exists so that you don't point it at someone else's site by accident.
-- **Node's `fetch` ignores `HTTP_PROXY` settings**, so behind a corporate proxy the scan may fail with exit code 2.
+- **Behind a proxy, the proxy looks up names.** peekleak uses `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` like curl and npm do. Through a proxy it can still refuse private IP addresses typed into a URL, but it can't see what a name resolves to, so the private-address check below relies on the proxy for names.
 
 ## Safety
 
-peekleak only reads. It sends `GET` and `HEAD` requests, follows redirects only within your site, never fetches from third-party hosts unless you pass `--allow-host`, and stops after 400 requests, 120 MB or two minutes by default, with each file capped at 15 MB. The local web page binds to `127.0.0.1`, requires a random token, and rejects other hosts and origins.
+peekleak only reads. It sends `GET` and `HEAD` requests, follows redirects only within your site, never fetches from third-party hosts unless you pass `--allow-host`, and stops after 400 requests, 120 MB or two minutes by default, with each file capped at 15 MB (after decompression, so a compressed "bomb" can't fill memory). The local web page binds to `127.0.0.1`, requires a random token, and rejects other hosts and origins.
+
+A scan of a public site never connects to your own machine, your local network or a cloud metadata address (`169.254.169.254`). The address is checked at the moment of connecting, so a site can't get around it by pointing one of its names at `127.0.0.1` part-way through a scan. Local targets work when you type them (`localhost`, an IP address, `*.local`, `*.internal`); for an internal site with an ordinary name, pass `--allow-private`.
+
+Everything it prints to a terminal is cleaned of control characters, so a hostile site can't rewrite your terminal through a file name or a source map path.
 
 See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for what it protects against and what it doesn't, and [docs/DESIGN.md](docs/DESIGN.md) for how detection works and why.
 
 ## Develop
 
 ```sh
-npm test            # 78 tests, about 4 seconds, no network
+npm test            # 94 tests, about 5 seconds, no network
 npm run lint        # syntax check + makes sure the repo itself holds no key-shaped strings
+npm run pack:check  # what `npm publish` would upload: runtime files only, no key-shaped strings
+node scripts/e2e-packed.js   # packs, installs the tarball globally in a temp folder, runs it and npx on the sample app
 npm run bench       # accuracy benchmark (downloads pinned npm packages once)
 node demo/sample-app.js   # the leaky sample app on localhost:5173, for trying things out
 python3 demo/gif.py       # re-record the demo (needs: pip install pyte pillow)
 ```
 
 No test talks to a real third-party service. Test keys are generated at run time, so no key-shaped string is committed.
+
+The command line is the supported interface. The JavaScript exports (`scan`, `scanText`, renderers) work but may change before 1.0.
 
 ## License
 
