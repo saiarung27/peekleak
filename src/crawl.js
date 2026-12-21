@@ -177,7 +177,11 @@ export async function crawl(target, { budget, extraHosts = [], maxJs = 250, onPr
       let mapUrl = ref;
       if (ref.startsWith('data:')) {
         const b = /^data:[^,]*;base64,(.*)$/.exec(ref);
-        mapText = b ? Buffer.from(b[1], 'base64').toString('utf8') : decodeURIComponent(ref.replace(/^data:[^,]*,/, ''));
+        try {
+          mapText = b ? Buffer.from(b[1], 'base64').toString('utf8') : decodeURIComponent(ref.replace(/^data:[^,]*,/, ''));
+        } catch {
+          mapText = null; // malformed percent-encoding in a hostile data: URL
+        }
         mapUrl = `${u} (inline source map)`;
       } else if (scope(ref)) {
         const mr = await get(ref, { budget, allowRedirect: scope });

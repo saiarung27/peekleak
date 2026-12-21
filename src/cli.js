@@ -1,5 +1,5 @@
 import { scan } from './scan.js';
-import { renderText, renderJson, renderSarif } from './report.js';
+import { renderText, renderJson, renderSarif, safe } from './report.js';
 import { instructions, checkOwnership } from './verify.js';
 import { SEV_RANK } from './detect.js';
 import { NAME, VERSION } from './name.js';
@@ -22,10 +22,19 @@ Options
   --allow-host <host>      Also fetch scripts from this host (repeatable)
   --max-requests <n>       Request budget (default 400)
   --timeout <seconds>      Per-request timeout (default 15)
+  --allow-private          Allow private/internal addresses for a site whose
+                           name isn't obviously local (localhost, IPs, *.local
+                           and *.internal are allowed already)
   -v, --version | -h, --help
 
 Exit codes: 0 clean, 1 findings at or above --fail-on, 2 error.
 Only check sites you own or have permission to test.`;
+
+function positiveInt(flag, v, max) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${flag} must be a whole number from 1 to ${max}`);
+  return n;
+}
 
 export function parseArgs(argv) {
   const o = { _: [], allowHosts: [], failOn: 'high' };
@@ -41,11 +50,12 @@ export function parseArgs(argv) {
     else if (a === '--check') o.check = true;
     else if (a === '--verbose') o.verbose = true;
     else if (a === '--compact') o.compact = true;
+    else if (a === '--allow-private') o.allowPrivate = true;
     else if (a === '--fail-on') o.failOn = next();
     else if (a === '--allow-host') o.allowHosts.push(next());
-    else if (a === '--max-requests') o.maxRequests = Number(next());
-    else if (a === '--timeout') o.timeout = Number(next());
-    else if (a === '--port') o.port = Number(next());
+    else if (a === '--max-requests') o.maxRequests = positiveInt(a, next(), 100000);
+    else if (a === '--timeout') o.timeout = positiveInt(a, next(), 600);
+    else if (a === '--port') o.port = positiveInt(a, next(), 65535);
     else if (a === '-h' || a === '--help') o.help = true;
     else if (a === '-v' || a === '--version') o.version = true;
     else if (a.startsWith('-')) throw new Error(`Unknown option ${a}`);
@@ -83,7 +93,14 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       const { normalizeTarget } = await import('./scan.js');
       const site = normalizeTarget(url);
       if (o.check) {
-        const r = await checkOwnership(site, { budget: new Budget() });
+        const { isLocalHostname } = await import('./net.js');
+        const budget = new Budget({ allowPrivate: !!o.allowPrivate || isLocalHostname(new URL(site).hostname) });
+        let r;
+        try {
+          r = await checkOwnership(site, { budget });
+        } finally {
+          budget.close();
+        }
         stdout.write(r.verified ? `Verified by ${r.method} (${r.where}). Deep checks are unlocked for ${new URL(site).origin}.\n` : `Not verified yet: ${r.reason}.\n`);
         return r.verified ? 0 : 1;
       }
@@ -102,6 +119,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     if (process.env.PEEKLEAK_ENDPOINTS) endpoints = JSON.parse(process.env.PEEKLEAK_ENDPOINTS); // emulators / tests
     const report = await scan(o._[0], {
       deep: o.deep,
+      allowPrivate: o.allowPrivate,
       endpoints,
       allowHosts: o.allowHosts,
       budget: { maxRequests: o.maxRequests || 400, timeoutMs: (o.timeout || 15) * 1000 },
@@ -111,7 +129,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
         if (p.type === 'done') stderr.write('\r\x1b[K');
         else if (now - last > 80) {
           last = now;
-          stderr.write(`\r\x1b[K  ${p.type === 'js' ? `reading ${p.url.slice(-60)}` : p.type === 'phase' ? `checking ${p.name}…` : 'loading page…'}`);
+          stderr.write(`\r\x1b[K  ${p.type === 'js' ? `reading ${safe(p.url).slice(-60)}` : p.type === 'phase' ? `checking ${p.name}…` : 'loading page…'}`);
         }
       },
     });
@@ -122,7 +140,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     if (o.failOn === 'none') return 0;
     return report.findings.some((f) => SEV_RANK[f.severity] >= SEV_RANK[o.failOn]) ? 1 : 0;
   } catch (e) {
-    stderr.write(`${NAME}: ${e.message}\n`);
+    stderr.write(`${NAME}: ${safe(e.message)}\n`);
     return 2;
   }
 }

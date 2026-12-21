@@ -2,19 +2,55 @@
   "name": "peekleak",
   "version": "0.1.0",
   "description": "See what an attacker can see from your app's web address: leaked API keys in JS bundles, open Supabase/Firebase data, public .env and .git. Read-only, zero dependencies.",
-  "type": "module",
-  "bin": { "peekleak": "bin/peekleak.js" },
-  "main": "src/index.js",
-  "exports": { ".": "./src/index.js" },
-  "files": ["bin", "src", "README.md", "LICENSE"],
-  "engines": { "node": ">=20" },
-  "scripts": {
-    "test": "node scripts/run-tests.js",
-    "bench": "node bench/evaluate.js",
-    "lint": "node scripts/lint.js"
+  "keywords": [
+    "security",
+    "secrets",
+    "secret-scanner",
+    "cli",
+    "supabase",
+    "firebase",
+    "lovable",
+    "bolt",
+    "vibe-coding",
+    "api-keys",
+    "leak",
+    "scanner",
+    "rls"
+  ],
+  "homepage": "https://github.com/saiarung27/peekleak#readme",
+  "bugs": {
+    "url": "https://github.com/saiarung27/peekleak/issues"
   },
-  "keywords": ["security", "secrets", "supabase", "firebase", "lovable", "bolt", "vibe-coding", "api-keys", "leak", "scanner", "rls"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saiarung27/peekleak.git"
+  },
   "license": "MIT",
   "author": "Sai Arun Gunuganti",
-  "repository": { "type": "git", "url": "git+https://github.com/saiarung27/peekleak.git" }
+  "type": "module",
+  "bin": {
+    "peekleak": "bin/peekleak.js"
+  },
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "src",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node scripts/run-tests.js",
+    "lint": "node scripts/lint.js",
+    "bench": "node bench/evaluate.js",
+    "pack:check": "node scripts/pack-check.js",
+    "prepublishOnly": "npm run lint && npm test && npm run pack:check"
+  }
 }

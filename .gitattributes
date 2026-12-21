@@ -1,0 +1,6 @@
+# Keep LF line endings on every platform: a CRLF shebang in the published bin
+# breaks it on macOS and Linux ("env: node\r: No such file or directory").
+* text=auto eol=lf
+*.gif binary
+*.png binary
+*.tgz binary

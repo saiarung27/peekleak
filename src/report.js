@@ -12,18 +12,30 @@ const SEV_LABEL = {
   info: (s) => dim(s),
 };
 
+// Terminal-safe text. Reports quote attacker-controlled strings (source map
+// paths, file names, page URLs). Control characters could rewrite the terminal
+// (ANSI escapes, OSC 8 links, clearing the screen) and bidi overrides could
+// reorder what is shown, so both are replaced by visible escapes.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+export function safe(v) {
+  return String(v ?? '').replace(UNSAFE, (ch) => {
+    const n = ch.codePointAt(0);
+    return n <= 0xff ? `\\x${n.toString(16).padStart(2, '0')}` : `\\u${n.toString(16).padStart(4, '0')}`;
+  });
+}
+
 function where(loc) {
   if (!loc) return '';
-  return `${loc.source}${loc.line ? `:${loc.line}:${loc.col}` : ''}`;
+  return safe(`${loc.source}${loc.line ? `:${loc.line}:${loc.col}` : ''}`);
 }
 
 export function renderText(r, { verbose = false, compact = false } = {}) {
   const out = [];
   out.push('');
-  out.push(bold(`${NAME} ${VERSION}`) + dim(` · what an attacker can see at ${r.finalUrl || r.target}`));
+  out.push(bold(`${NAME} ${VERSION}`) + dim(` · what an attacker can see at ${safe(r.finalUrl || r.target)}`));
   out.push('');
   if (r.errors?.length && !r.findings.length) {
-    for (const e of r.errors) out.push(red(`Could not load ${e.url}: ${e.error}`));
+    for (const e of r.errors) out.push(red(`Could not load ${safe(e.url)}: ${safe(e.error)}`));
     out.push('');
     return out.join('\n');
   }
@@ -37,21 +49,21 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
     for (const f of shown) {
       const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
       const loc = f.location?.source ? shortLoc(f.location) : '';
-      let m = f.masked ? f.masked.replace(/ \(\d+ chars\)$/, '') : '';
+      let m = f.masked ? safe(f.masked.replace(/ \(\d+ chars\)$/, '')) : '';
       if (m.length > 34) m = m.slice(0, 33) + '…';
-      out.push(`  ${tag} ${f.title}${m ? dim(`  ${m}`) : ''}${loc ? dim(`  ${loc}`) : ''}`);
+      out.push(`  ${tag} ${safe(f.title)}${m ? dim(`  ${m}`) : ''}${loc ? dim(`  ${safe(loc)}`) : ''}`);
     }
     if (shown.length) out.push('');
   }
   for (const f of compact ? [] : shown) {
     const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
-    out.push(`  ${tag} ${bold(f.title)}`);
-    if (f.masked) out.push(`           ${dim('value')}  ${f.masked}${f.how && f.how !== 'plain' ? dim(`  (hidden as ${f.how})`) : ''}`);
-    if (f.detail) out.push(`           ${dim('found')}  ${f.detail}`);
+    out.push(`  ${tag} ${bold(safe(f.title))}`);
+    if (f.masked) out.push(`           ${dim('value')}  ${safe(f.masked)}${f.how && f.how !== 'plain' ? dim(`  (hidden as ${safe(f.how)})`) : ''}`);
+    if (f.detail) out.push(`           ${dim('found')}  ${safe(f.detail)}`);
     if (f.location) out.push(`           ${dim('where')}  ${where(f.location)}${f.alsoAt?.length ? dim(` (+${f.alsoAt.length} more)`) : ''}`);
-    if (f.note) out.push(`           ${dim('note ')}  ${f.note}`);
-    out.push(`           ${dim('risk ')}  ${f.why}`);
-    out.push(`           ${dim('fix  ')}  ${f.fix}`);
+    if (f.note) out.push(`           ${dim('note ')}  ${safe(f.note)}`);
+    out.push(`           ${dim('risk ')}  ${safe(f.why)}`);
+    out.push(`           ${dim('fix  ')}  ${safe(f.fix)}`);
     if (f.confidence === 'medium') out.push(`           ${dim('       format match only; double-check before you rotate')}`);
     out.push('');
   }
@@ -60,7 +72,7 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   out.push(`  ${parts.length ? parts.join(dim(' · ')) : green('0 issues')}${hidden ? dim(` · ${hidden} info (use --verbose)`) : ''}`);
   const st = r.stats || {};
   out.push(dim(`  Checked 1 page, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
-  for (const n of r.notes || []) out.push(dim(`  ${n}`));
+  for (const n of r.notes || []) out.push(dim(`  ${safe(n)}`));
   out.push('');
   return out.join('\n');
 }
