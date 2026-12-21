@@ -16,7 +16,7 @@ function listen(handler) {
 
 export const ROW_EMAILS = ['ada@example.com', 'grace@example.com', 'linus@example.com'];
 
-export async function startRuntimeApp({ seed = 11 } = {}) {
+export async function startRuntimeApp({ seed = 11, verifyLine = null } = {}) {
   const fakes = makeFakes(seed);
   const backendLog = [];
   const backend = await listen((req, res) => {
@@ -45,11 +45,13 @@ export async function startRuntimeApp({ seed = 11 } = {}) {
 const sb=c.url,k=c.anon;
 await fetch(sb+"/rest/v1/profiles?select=*",{headers:{apikey:k,Authorization:"Bearer "+k}});
 await fetch(sb+"/rest/v1/products?select=id,title,price",{headers:{apikey:k,Authorization:"Bearer "+k}});
+await fetch("/api/team");
+await fetch("/api/settings");
 fetch("/api/track",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({event:"view",user_email:"x"})}).catch(()=>{});
 const name=["feature","Ab12Cd34"].join("-")+".j"+"s";
 await import("/assets/"+name);
 document.getElementById("root").textContent="ready";`,
-    '/assets/feature-Ab12Cd34.js': `export const ai=(p)=>fetch("https://api.openai.com/v1/responses",{headers:{Authorization:"Bearer ${fakes.openai}"},body:p});`,
+    '/assets/feature-Ab12Cd34.js': `export const gql=()=>fetch("/graphql",{method:"POST",body:JSON.stringify({query:"{me{id}}"})});export const remind=()=>fetch("/api/send-reminders");export const ai=(p)=>fetch("https://api.openai.com/v1/responses",{headers:{Authorization:"Bearer ${fakes.openai}"},body:p});`,
     '/assets/about-Z9x8C7v6.js': `const n=["late","Kk99Jj88"].join("-")+".j"+"s";await import("/assets/"+n);`,
     '/assets/late-Kk99Jj88.js': `export const s="${fakes.stripeLive}";`,
   };
@@ -59,6 +61,19 @@ document.getElementById("root").textContent="ready";`,
     log.push({ method: req.method, path: u.pathname });
     if (u.pathname === '/api/config') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url: sb, anon: fakes.supabaseAnon }));
     if (u.pathname === '/api/track') return res.writeHead(200).end('ok');
+    if (u.pathname === '/api/team') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ team: ROW_EMAILS.map((email, i) => ({ id: i, email, phone: '555-010' + i, role: 'member' })) }));
+    if (u.pathname === '/api/settings') {
+      // The classic mistake: echo whatever Origin asks, with credentials.
+      const h = { 'content-type': 'application/json' };
+      if (req.headers.origin) Object.assign(h, { 'access-control-allow-origin': req.headers.origin, 'access-control-allow-credentials': 'true' });
+      return res.writeHead(200, h).end('{"theme":"dark"}');
+    }
+    if (u.pathname === '/graphql') {
+      if (req.method === 'GET' && /__schema/.test(u.searchParams.get('query') || '')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: { __schema: { queryType: { name: 'Query' }, mutationType: { name: 'Mutation' }, types: [{ name: 'Query', kind: 'OBJECT' }, { name: 'User', kind: 'OBJECT' }, { name: 'Invoice', kind: 'OBJECT' }, { name: '__Type', kind: 'OBJECT' }] } } }));
+      return res.writeHead(400).end('{}');
+    }
+    if (u.pathname === '/api/send-reminders') return res.writeHead(200, { 'content-type': 'application/json' }).end('{"sent":12}');
+    if (u.pathname === '/.well-known/peekleak-verify.txt' && verifyLine) return res.writeHead(200, { 'content-type': 'text/plain' }).end(verifyLine + '\n');
     const body = files[u.pathname];
     if (body !== undefined) return res.writeHead(200, { 'content-type': u.pathname.endsWith('.js') ? 'text/javascript' : 'text/html' }).end(body);
     if (u.pathname.startsWith('/assets/') || u.pathname === '/logo.png') return res.writeHead(404).end('nope');
@@ -67,6 +82,7 @@ document.getElementById("root").textContent="ready";`,
   const url = `http://127.0.0.1:${app.address().port}`;
   return {
     url,
+    setVerify: (line) => (verifyLine = line),
     backend: sb,
     fakes,
     log,

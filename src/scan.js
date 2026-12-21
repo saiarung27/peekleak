@@ -63,11 +63,13 @@ async function scanWith(target, budget, opts, started) {
 
   // Real browser: run the app's JavaScript, record scripts and requests it makes.
   let observedFindings = [];
+  let browseResult = null;
   if (opts.browser) {
     onProgress({ type: 'phase', name: 'browser' });
     const { browse } = await import('./browse.js');
     const b = await browse(site, { budget, extraHosts: opts.allowHosts || [], maxPages: opts.maxPages || 8, chromePath: opts.chromePath, onProgress });
     report.browser = summarizeBrowser(b, site, opts.allowHosts || []);
+    if (b.used) browseResult = b;
     if (!b.used) {
       if (opts.browser === 'required') report.errors.push({ url: site, error: b.errors[0] || 'browser not available' });
       else report.notes.push(`Static crawl only: ${b.errors[0] || 'no browser available'}. Install Chrome or set PEEKLEAK_CHROME to see what the app loads at run time.`);
@@ -222,6 +224,12 @@ async function scanWith(target, budget, opts, started) {
     const n = saveSources(keep, opts.saveSources);
     report.notes.push(`Saved ${n} recovered source file${n === 1 ? '' : 's'} to ${opts.saveSources}.`);
   }
+  // The app's own API: endpoints it calls, personal data sent to anonymous visitors, and (deep) CORS and GraphQL.
+  onProgress({ type: 'phase', name: 'api' });
+  const { checkApi } = await import('./api.js');
+  const api = await checkApi({ site, browse: browseResult, files: c.files, budget, deep: !!report.ownership?.verified, extraHosts: opts.allowHosts || [] });
+  report.findings.push(...api.findings);
+  report.api = { endpoints: api.endpoints.slice(0, 200) };
   for (const f of report.findings) {
     delete f.value; // never keep raw secret values in a report
     delete f.offset;

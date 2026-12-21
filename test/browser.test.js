@@ -15,6 +15,7 @@ import { scan } from '../src/scan.js';
 import { renderText, renderJson, renderSarif } from '../src/report.js';
 import { startRuntimeApp, ROW_EMAILS } from './helpers/runtime-app.js';
 
+process.env.PEEKLEAK_HOME ||= (await import('node:fs')).mkdtempSync((await import('node:path')).join((await import('node:os')).tmpdir(), 'pk-home-'));
 const CHROME = findChrome();
 const needChrome = process.env.PEEKLEAK_REQUIRE_CHROME === '1';
 const chromeTest = CHROME || needChrome ? test : test.skip;
@@ -249,6 +250,27 @@ chromeTest('real Chrome: a public scan cannot reach private addresses', { timeou
     assert.equal(b.scripts.length, 0, 'nothing from a private address may load');
     assert.ok(b.egress.refused.some((x) => x.reason === 'private address'), JSON.stringify(b.egress));
     assert.equal(app.log.length, 0, 'the private server must see no request at all');
+  } finally {
+    await app.close();
+  }
+});
+
+chromeTest('real Chrome + deep: API map, personal data to anonymous visitors, CORS with credentials, GraphQL over GET', { timeout: 120000 }, async () => {
+  const { tokenFor, expectedValue } = await import('../src/verify.js');
+  const app = await startRuntimeApp();
+  try {
+    tokenFor(app.url);
+    app.setVerify(expectedValue(tokenFor(app.url)));
+    const r = await scan(app.url, { browser: 'required', deep: true });
+    assert.equal(r.ownership.verified, true);
+    const ids = r.findings.map((f) => f.id);
+    for (const want of ['api-personal-data-anonymous', 'api-cors-any-origin-credentials', 'graphql-introspection-open']) assert.ok(ids.includes(want), `missing ${want}: ${ids.join(', ')}`);
+    assert.match(r.findings.find((f) => f.id === 'api-personal-data-anonymous').detail, /email, phone/);
+    assert.ok(!app.log.some((l) => l.path === '/api/send-reminders'), 'action-like endpoint never called');
+    assert.ok(!app.log.some((l) => !['GET', 'HEAD'].includes(l.method)), 'read-only');
+    assert.ok(r.api.endpoints.some((e) => e.method === 'POST' && e.url.endsWith('/graphql')), 'the blocked POST is in the API map');
+    const out = renderJson(r);
+    for (const v of ROW_EMAILS) assert.ok(!out.includes(v));
   } finally {
     await app.close();
   }

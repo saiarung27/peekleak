@@ -88,6 +88,12 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   const pages = st.pages || 1;
   const how = r.browser?.used ? ` with ${safe(String(r.browser.version || 'Chrome').split('/').slice(0, 2).join(' '))}, ${r.browser.requests} browser requests${r.browser.blockedWrites?.length ? `, ${r.browser.blockedWrites.length} writes blocked` : ''}` : '';
   out.push(dim(`  Checked ${pages} page${pages === 1 ? '' : 's'}${how}, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
+  const eps = r.api?.endpoints || [];
+  if (eps.length) {
+    const called = eps.filter((e) => e.from.some((x) => x.startsWith('browser')));
+    out.push(dim(`  API map: ${eps.length} endpoint${eps.length === 1 ? '' : 's'} (${called.length} called by the page, ${eps.length - called.length} only in code)${verbose ? ':' : '; --verbose or --json lists them.'}`));
+    if (verbose) for (const e of eps.slice(0, 40)) out.push(dim(`    ${e.method.padEnd(6)} ${safe(e.url)}${e.status ? `  ${e.status}` : ''}${e.from.includes('browser (blocked write)') ? '  (write, blocked)' : ''}`));
+  }
   for (const n of r.notes || []) out.push(dim(`  ${safe(n)}`));
   out.push('');
   return out.join('\n');
