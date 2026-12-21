@@ -59,6 +59,22 @@ function cases() {
       needs: 'browser',
     },
     {
+      name: 'secret in server-rendered page data (__NEXT_DATA__)',
+      routes: { '/': `<!doctype html><html><body><div id="__next"></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { cfg: { resendKey: F.resend } } } })}</script></body></html>` },
+      expect: { 'resend-key': 1 },
+    },
+    {
+      name: 'secret only on a second page reached by a link',
+      routes: { '/': html([], '<a href="/pricing">Pricing</a>'), '/pricing': html(['/assets/pr-1.js']), '/assets/pr-1.js': js(runtimeImport('plan-Xy9')), '/assets/plan-Xy9.js': js(`export const k="${F.groq}"`) },
+      expect: { 'groq-key': 1 },
+      needs: 'browser',
+    },
+    {
+      name: 'test-mode and placeholder keys only',
+      routes: { '/': html(['/assets/t-1.js']), '/assets/t-1.js': js(`const a="sk-your-openai-key-here",b="AIzaSyXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",c="${F.stripePublishable}";export{a,b,c}`) },
+      forbid: ['openai-key', 'google-api-key', 'stripe-secret-key'],
+    },
+    {
       name: 'publishable keys only (Stripe pk, Supabase anon)',
       routes: { '/': html(['/assets/p-1.js']), '/assets/p-1.js': js(`const s="${F.stripePublishable}",u="https://${F.supabaseRef}.supabase.co",a="${ANON}";export{s,u,a}`) },
       forbid: ['stripe-secret-key', 'supabase-service-role', 'openai-key'],
