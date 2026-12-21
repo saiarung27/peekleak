@@ -91,7 +91,7 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   const eps = r.api?.endpoints || [];
   if (eps.length) {
     const called = eps.filter((e) => e.from.some((x) => x.startsWith('browser')));
-    out.push(dim(`  API map: ${eps.length} endpoint${eps.length === 1 ? '' : 's'} (${called.length} called by the page, ${eps.length - called.length} only in code)${verbose ? ':' : '; --verbose or --json lists them.'}`));
+    out.push(dim(`  API map: ${eps.length} endpoint${eps.length === 1 ? '' : 's'} (${called.length} called by the page, ${eps.length - called.length} only in code, marked ?)${verbose ? ':' : '; --verbose or --json lists them.'}`));
     if (verbose) for (const e of eps.slice(0, 40)) out.push(dim(`    ${e.method.padEnd(6)} ${safe(e.url)}${e.status ? `  ${e.status}` : ''}${e.from.includes('browser (blocked write)') ? '  (write, blocked)' : ''}`));
   }
   for (const n of r.notes || []) out.push(dim(`  ${safe(n)}`));

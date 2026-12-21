@@ -19,7 +19,7 @@ import { get } from './http.js';
 import { sameSite } from './crawl.js';
 
 const PERSONAL = /^(e?-?mail|email_address|phone|phone_number|mobile|address|street|zip|postcode|postal_code|ssn|dob|date_of_birth|birth_?date|password|password_hash|passwd|api_?key|access_token|refresh_token|stripe_customer_id|card_number|iban|salary|ip_address|first_name|last_name|full_name)$/i;
-const ACTION_WORD = /(?:^|[/_-])(delete|remove|destroy|logout|signout|send|email|notify|run|exec|trigger|cron|webhook|hook|callback|pay|charge|checkout|refund|reset|invite|publish|deploy|upload|import|sync|purge|revoke|cancel|subscribe|unsubscribe)(?:$|[/_.?-])/i;
+const ACTION_WORD = /(?:^|[/_.-])(delete|remove|destroy|logout|log-out|signout|sign-out|login|log-in|signin|sign-in|signup|sign-up|register|send|resend|email|notify|notification|run|exec|execute|trigger|cron|job|webhook|hook|callback|pay|payment|charge|checkout|refund|reset|invite|publish|deploy|upload|import|export|sync|purge|revoke|cancel|subscribe|unsubscribe|confirm|verify|verification|complete|request|change|provision|dismiss|accept|acceptance|approve|approving|reject|deny|hit|track|event|collect|beacon|ping|create|update|set|toggle|enable|disable|claim|redeem|generate|issue|rotate|refresh|retry|restore|archive|start|stop|vote|like|follow|order|buy|book|reserve|submit|apply|transfer|withdraw|mint|seed|migrate|reindex|flush|clear|kill)(?:$|[/_.?-])/i;
 const CORS_PROBE_ORIGIN = 'https://peekleak-cors-check.invalid';
 
 /** Field names of a JSON value, two levels deep, never values. */
@@ -101,7 +101,7 @@ export async function checkApi({ site, browse, files, budget, deep = false, extr
     if (!inScope(w.url)) continue;
     add(w.method, w.url, 'browser (blocked write)', { graphql: isGraphQL(w.url, w.body) });
   }
-  for (const u of endpointsFromCode(files, site)) if (!map.has(`GET ${pathKey(u)}`) && ![...map.keys()].some((k) => k.endsWith(' ' + pathKey(u)))) add('GET?', u, 'code');
+  for (const u of endpointsFromCode(files, site)) if (!map.has(`GET ${pathKey(u)}`) && ![...map.keys()].some((k) => k.endsWith(' ' + pathKey(u)))) add('?', u, 'code');
 
   // 1. personal data in anonymous JSON responses from the app's own endpoints
   const personal = [];
@@ -185,7 +185,7 @@ export async function checkApi({ site, browse, files, budget, deep = false, extr
       }
     }
     // Endpoints found only in code: one anonymous GET each, never action-like paths.
-    const fromCode = [...map.values()].filter((e) => e.method === 'GET?' && !ACTION_WORD.test(new URL(e.url).pathname) && !/graphql/i.test(e.url)).slice(0, 25);
+    const fromCode = [...map.values()].filter((e) => e.method === '?' && !ACTION_WORD.test(new URL(e.url).pathname) && !/graphql/i.test(e.url)).slice(0, 25);
     for (const e of fromCode) {
       if (!budget.canRequest()) break;
       const r = await get(e.url, { budget, maxBytes: 512 * 1024 });
