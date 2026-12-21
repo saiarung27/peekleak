@@ -60,6 +60,10 @@ jobs:
           key: bench-${{ hashFiles('bench/packages.json') }}
       - name: precision and recall must stay at or above 99%
         run: npm run bench -- --check
+      - name: whole-app benchmark (real Chrome), precision and recall at or above 95%, zero writes
+        env:
+          PEEKLEAK_REQUIRE_CHROME: '1'
+        run: node bench/web.js --check --no-write
 
   # The GitHub Action itself (uses: ./) on real Vite and Next.js builds with
   # fake keys planted the way AI-built apps leak them.

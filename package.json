@@ -51,6 +51,7 @@
     "lint": "node scripts/lint.js",
     "bench": "node bench/evaluate.js",
     "pack:check": "node scripts/pack-check.js",
-    "prepublishOnly": "npm run lint && npm test && npm run pack:check"
+    "prepublishOnly": "npm run lint && npm test && npm run pack:check",
+    "bench:web": "node bench/web.js"
   }
 }
