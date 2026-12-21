@@ -32,7 +32,7 @@ function where(loc) {
 export function renderText(r, { verbose = false, compact = false } = {}) {
   const out = [];
   out.push('');
-  out.push(bold(`${NAME} ${VERSION}`) + dim(` · what an attacker can see at ${safe(r.finalUrl || r.target)}`));
+  out.push(bold(`${NAME} ${VERSION}`) + dim(r.mode === 'build' ? ` · what this build would publish: ${safe(r.target)}` : ` · what an attacker can see at ${safe(r.finalUrl || r.target)}`));
   out.push('');
   if (r.errors?.length && !r.findings.length) {
     for (const e of r.errors) out.push(red(`Could not load ${safe(e.url)}: ${safe(e.error)}`));
@@ -64,6 +64,7 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
     if (f.note) out.push(`           ${dim('note ')}  ${safe(f.note)}`);
     out.push(`           ${dim('risk ')}  ${safe(f.why)}`);
     out.push(`           ${dim('fix  ')}  ${safe(f.fix)}`);
+    if (f.key && verbose) out.push(`           ${dim('key  ')}  ${dim(safe(f.key))}`);
     if (f.confidence === 'medium') out.push(`           ${dim('       format match only; double-check before you rotate')}`);
     out.push('');
   }
@@ -71,6 +72,13 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   const parts = ['critical', 'high', 'medium', 'low'].filter((k) => s[k]).map((k) => SEV_LABEL[k](`${s[k]} ${k}`));
   out.push(`  ${parts.length ? parts.join(dim(' · ')) : green('0 issues')}${hidden ? dim(` · ${hidden} info (use --verbose)`) : ''}`);
   const st = r.stats || {};
+  if (r.mode === 'build') {
+    out.push(dim(`  Checked ${st.files || 0} files (${safe(r.build?.framework || '')}: ${safe((r.build?.publicRoots || []).join(', '))}) offline in ${(r.durationMs / 1000).toFixed(1)}s.`));
+    if (r.build?.skipped?.length) out.push(dim(`  Not scanned (server-only, never sent to browsers): ${safe(r.build.skipped.join(', '))}`));
+    for (const n of r.notes || []) out.push(dim(`  ${safe(n)}`));
+    out.push('');
+    return out.join('\n');
+  }
   const pages = st.pages || 1;
   const how = r.browser?.used ? ` with ${safe(String(r.browser.version || 'Chrome').split('/').slice(0, 2).join(' '))}, ${r.browser.requests} browser requests${r.browser.blockedWrites?.length ? `, ${r.browser.blockedWrites.length} writes blocked` : ''}` : '';
   out.push(dim(`  Checked ${pages} page${pages === 1 ? '' : 's'}${how}, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
@@ -96,30 +104,51 @@ export function renderJson(r) {
 
 const SARIF_LEVEL = { critical: 'error', high: 'error', medium: 'warning', low: 'note', info: 'none' };
 
+const SECURITY_SEVERITY = { critical: '9.5', high: '8.0', medium: '5.5', low: '3.0', info: '0.0' };
+
+/** Turn a location into a SARIF artifact URI: repo-relative paths stay as they are, URLs stay URLs. */
+function sarifUri(source, fallback) {
+  const s = String(source || fallback || '').split(' → ')[0];
+  return s.replace(/ \(.*\)$/, '');
+}
+
 export function renderSarif(r) {
   const rules = new Map();
-  for (const f of r.findings) if (!rules.has(f.id)) rules.set(f.id, { id: f.id, shortDescription: { text: f.title.replace(/ \(.*\)$/, '') }, help: { text: f.fix } });
+  for (const f of r.findings) {
+    if (rules.has(f.id)) continue;
+    rules.set(f.id, {
+      id: f.id,
+      name: f.id.replace(/(^|-)([a-z])/g, (_, d, c) => c.toUpperCase()),
+      shortDescription: { text: f.title.replace(/ \(.*\)$/, '').replace(/"[^"]*"/g, '…') },
+      fullDescription: { text: f.why },
+      help: { text: f.fix, markdown: `**Risk:** ${f.why}\n\n**Fix:** ${f.fix}` },
+      defaultConfiguration: { level: SARIF_LEVEL[f.severity] },
+      properties: { tags: ['security', f.kind || 'secret'], 'security-severity': SECURITY_SEVERITY[f.severity], precision: f.confidence === 'high' ? 'high' : 'medium' },
+    });
+  }
   return JSON.stringify(
     {
       $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
       version: '2.1.0',
       runs: [
         {
-          tool: { driver: { name: NAME, version: VERSION, informationUri: `https://github.com/saiarung27/${NAME}`, rules: [...rules.values()] } },
+          tool: { driver: { name: NAME, version: VERSION, semanticVersion: VERSION, informationUri: `https://github.com/saiarung27/${NAME}`, rules: [...rules.values()] } },
+          automationDetails: { id: `${NAME}/${r.mode === 'build' ? 'build' : 'site'}/` },
           results: r.findings.map((f) => ({
             ruleId: f.id,
+            ruleIndex: [...rules.keys()].indexOf(f.id),
             level: SARIF_LEVEL[f.severity],
             message: { text: `${f.title}${f.masked ? `: ${f.masked}` : ''}. ${f.why} Fix: ${f.fix}` },
             locations: [
               {
                 physicalLocation: {
-                  artifactLocation: { uri: f.location?.source || r.finalUrl },
-                  ...(f.location?.line ? { region: { startLine: f.location.line, startColumn: f.location.col } } : {}),
+                  artifactLocation: { uri: sarifUri(f.location?.source, r.finalUrl) },
+                  ...(f.location?.line ? { region: { startLine: f.location.line, startColumn: f.location.col || 1 } } : {}),
                 },
               },
             ],
-            partialFingerprints: f.fingerprint ? { secretSha256Prefix: f.fingerprint } : undefined,
-            properties: { severity: f.severity, confidence: f.confidence },
+            partialFingerprints: { [`${NAME}/v1`]: f.key || `${f.id}:${f.fingerprint || f.location?.source || ''}` },
+            properties: { severity: f.severity, confidence: f.confidence, evidence: f.evidence },
           })),
         },
       ],

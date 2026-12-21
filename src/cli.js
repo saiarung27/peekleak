@@ -4,11 +4,14 @@ import { instructions, checkOwnership } from './verify.js';
 import { SEV_RANK } from './detect.js';
 import { NAME, VERSION } from './name.js';
 import { Budget } from './http.js';
+import { applyTriage, loadConfig, loadBaseline, writeBaseline } from './triage.js';
 
 const HELP = `${NAME} ${VERSION}: see what an attacker can see from your app's web address.
 
 Usage
   ${NAME} <url>                  Passive check (read-only, what any browser gets)
+  ${NAME} <folder>               Before deploy: scan a build output (dist/, build/,
+                                 .next/, .output/) offline; only what browsers get
   ${NAME} <url> --deep           Also test your backend rules (needs ownership proof)
   ${NAME} verify <url>           Show how to prove you own a site
   ${NAME} verify <url> --check   Check the proof is in place
@@ -24,6 +27,9 @@ Options
   --no-browser             Same as --browser off
   --chrome <path>          Chrome/Chromium/Edge to use (or set PEEKLEAK_CHROME)
   --max-pages <n>          Same-site pages the browser visits (default 8)
+  --config <file>          Suppressions with reasons and expiry (default .peekleak.json)
+  --baseline <file>        Report only findings that are not in this baseline
+  --write-baseline <file>  Save today's findings as the baseline
   --allow-host <host>      Also fetch scripts from this host (repeatable)
   --max-requests <n>       Request budget (default 400)
   --timeout <seconds>      Per-request timeout (default 15)
@@ -60,6 +66,9 @@ export function parseArgs(argv) {
     else if (a === '--browser') o.browser = next();
     else if (a.startsWith('--browser=')) o.browser = a.slice(10);
     else if (a === '--chrome') o.chromePath = next();
+    else if (a === '--config') o.config = next();
+    else if (a === '--baseline') o.baseline = next();
+    else if (a === '--write-baseline') o.writeBaseline = next();
     else if (a === '--max-pages') o.maxPages = positiveInt(a, next(), 200);
     else if (a === '--fail-on') o.failOn = next();
     else if (a === '--allow-host') o.allowHosts.push(next());
@@ -84,6 +93,23 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     stderr.write(`${e.message}\n\n${HELP}\n`);
     return 2;
   }
+  const finish = (report) => {
+    if (report.findings) {
+      applyTriage(report, { config: o._config || loadConfig(o.config) });
+      if (report.findings.length && !o.format && !o.verbose) report.notes.push(`To ignore a finding on purpose, run with --verbose to see its key and add it to .peekleak.json with a reason.`);
+      if (o.writeBaseline) {
+        writeBaseline(report, o.writeBaseline);
+        report.notes.push(`Baseline written to ${o.writeBaseline} (${report.findings.length} finding${report.findings.length === 1 ? '' : 's'}).`);
+      }
+      if (o.baseline) applyTriage(report, { baseline: loadBaseline(o.baseline) });
+    }
+    const text = o.format === 'json' ? renderJson(report) : o.format === 'sarif' ? renderSarif(report) : renderText(report, { verbose: o.verbose, compact: o.compact });
+    stdout.write(text + '\n');
+    if (report.errors?.length && !report.finalUrl) return 2;
+    if (!report.findings.length && report.errors?.length) return 2;
+    if (o.failOn === 'none') return 0;
+    return report.findings.some((f) => SEV_RANK[f.severity] >= SEV_RANK[o.failOn]) ? 1 : 0;
+  };
   if (o.version) {
     stdout.write(`${VERSION}\n`);
     return 0;
@@ -93,6 +119,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     return o.help ? 0 : 2;
   }
   try {
+    o._config = loadConfig(o.config);
     if (o._[0] === 'serve') {
       const { serve } = await import('./serve.js');
       await serve({ port: o.port || 7878, stdout });
@@ -124,6 +151,12 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       );
       return 0;
     }
+    const { existsSync, statSync } = await import('node:fs');
+    if (existsSync(o._[0]) && statSync(o._[0]).isDirectory()) {
+      const { scanDir } = await import('./dir.js');
+      const report = scanDir(o._[0]);
+      return finish(report);
+    }
     const isTty = stderr.isTTY && !o.format;
     let last = 0;
     let endpoints;
@@ -147,12 +180,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
         }
       },
     });
-    const text = o.format === 'json' ? renderJson(report) : o.format === 'sarif' ? renderSarif(report) : renderText(report, { verbose: o.verbose, compact: o.compact });
-    stdout.write(text + '\n');
-    if (report.errors?.length && !report.finalUrl) return 2;
-    if (!report.findings.length && report.errors?.length) return 2;
-    if (o.failOn === 'none') return 0;
-    return report.findings.some((f) => SEV_RANK[f.severity] >= SEV_RANK[o.failOn]) ? 1 : 0;
+    return finish(report);
   } catch (e) {
     stderr.write(`${NAME}: ${safe(e.message)}\n`);
     return 2;
