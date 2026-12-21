@@ -19,6 +19,11 @@ Options
   --fail-on <severity>     Exit 1 if anything this bad or worse is found (default: high)
   --verbose                Also show info-level items (public-by-design keys)
   --compact                One line per finding
+  --browser <auto|on|off>  Load the app in headless Chrome to see what it fetches at
+                           run time (default auto: used when Chrome is installed)
+  --no-browser             Same as --browser off
+  --chrome <path>          Chrome/Chromium/Edge to use (or set PEEKLEAK_CHROME)
+  --max-pages <n>          Same-site pages the browser visits (default 8)
   --allow-host <host>      Also fetch scripts from this host (repeatable)
   --max-requests <n>       Request budget (default 400)
   --timeout <seconds>      Per-request timeout (default 15)
@@ -37,7 +42,7 @@ function positiveInt(flag, v, max) {
 }
 
 export function parseArgs(argv) {
-  const o = { _: [], allowHosts: [], failOn: 'high' };
+  const o = { _: [], allowHosts: [], failOn: 'high', browser: process.env.PEEKLEAK_BROWSER || 'auto' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -51,6 +56,11 @@ export function parseArgs(argv) {
     else if (a === '--verbose') o.verbose = true;
     else if (a === '--compact') o.compact = true;
     else if (a === '--allow-private') o.allowPrivate = true;
+    else if (a === '--no-browser') o.browser = 'off';
+    else if (a === '--browser') o.browser = next();
+    else if (a.startsWith('--browser=')) o.browser = a.slice(10);
+    else if (a === '--chrome') o.chromePath = next();
+    else if (a === '--max-pages') o.maxPages = positiveInt(a, next(), 200);
     else if (a === '--fail-on') o.failOn = next();
     else if (a === '--allow-host') o.allowHosts.push(next());
     else if (a === '--max-requests') o.maxRequests = positiveInt(a, next(), 100000);
@@ -61,6 +71,7 @@ export function parseArgs(argv) {
     else if (a.startsWith('-')) throw new Error(`Unknown option ${a}`);
     else o._.push(a);
   }
+  if (!['auto', 'on', 'off'].includes(o.browser)) throw new Error('--browser must be auto, on or off');
   if (!(o.failOn in SEV_RANK) && o.failOn !== 'none') throw new Error('--fail-on must be critical, high, medium, low, info or none');
   return o;
 }
@@ -122,6 +133,9 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       allowPrivate: o.allowPrivate,
       endpoints,
       allowHosts: o.allowHosts,
+      browser: o.browser === 'off' ? false : o.browser === 'on' ? 'required' : 'auto',
+      chromePath: o.chromePath,
+      maxPages: o.maxPages,
       budget: { maxRequests: o.maxRequests || 400, timeoutMs: (o.timeout || 15) * 1000 },
       onProgress: (p) => {
         if (!isTty) return;
@@ -129,7 +143,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
         if (p.type === 'done') stderr.write('\r\x1b[K');
         else if (now - last > 80) {
           last = now;
-          stderr.write(`\r\x1b[K  ${p.type === 'js' ? `reading ${safe(p.url).slice(-60)}` : p.type === 'phase' ? `checking ${p.name}…` : 'loading page…'}`);
+          stderr.write(`\r\x1b[K  ${p.type === 'js' ? `reading ${safe(p.url).slice(-60)}` : p.type === 'page' ? `browsing ${safe(p.url).slice(-60)}` : p.type === 'phase' ? `checking ${p.name}…` : 'loading page…'}`);
         }
       },
     });

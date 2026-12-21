@@ -82,6 +82,34 @@ try {
     assert.ok(deep.stdout.includes(want), `deep report mentions "${want}"`);
   }
 
+  // Real browser on the real installed command: an app whose leaks only appear when its JavaScript runs.
+  const { findChrome } = await import('../src/cdp.js');
+  if (findChrome() || process.env.PEEKLEAK_REQUIRE_CHROME === '1') {
+    const { startRuntimeApp, ROW_EMAILS } = await import('../test/helpers/runtime-app.js');
+    const rt = await startRuntimeApp();
+    try {
+      // async spawn: the runtime app lives in this process and must keep serving.
+      const r = await new Promise((ok) => {
+        const c = spawn(bin, [rt.url, '--browser', 'on', '--json'], { cwd: work, env, shell: win });
+        let stdout = '';
+        let stderr = '';
+        c.stdout.on('data', (d) => (stdout += d));
+        c.stderr.on('data', (d) => (stderr += d));
+        c.once('exit', (status) => ok({ status, stdout, stderr }));
+      });
+      assert.equal(r.status, 1, `browser run exits 1 (stderr: ${r.stderr})`);
+      const br = JSON.parse(r.stdout);
+      assert.ok(br.browser?.used, `browser used (${JSON.stringify(br.browser)})`);
+      const ids = br.findings.map((f) => f.id);
+      for (const want of ['openai-key', 'page-loads-supabase-rows', 'page-writes-on-load']) assert.ok(ids.includes(want), `browser run finds ${want} (got ${ids.join(', ')})`);
+      assert.ok(!rt.log.some((l) => !['GET', 'HEAD'].includes(l.method)), 'browser run sent no write to the app');
+      for (const v of [rt.fakes.openai, ...ROW_EMAILS]) assert.ok(!r.stdout.includes(v), 'no secret or row value in output');
+      console.log(`\n--- installed peekleak --browser on: ${br.browser.version}, ${br.browser.pages.length} pages, ${br.browser.requests} requests, findings: ${ids.join(', ')}`);
+    } finally {
+      await rt.close();
+    }
+  } else console.log('\n(no Chrome here: browser end-to-end skipped)');
+
   const clean = run(bin, ['http://127.0.0.1:1', '--timeout', '3'], { cwd: work, env });
   assert.equal(clean.status, 2, 'unreachable site exits 2');
   console.log('\nunreachable site: exit 2 as expected');

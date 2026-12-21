@@ -36,6 +36,9 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm run lint
       - run: npm test
+        env:
+          # GitHub's runners ship Google Chrome: the real-browser tests must run, not skip.
+          PEEKLEAK_REQUIRE_CHROME: '1'
       - name: package contents (what npm publish would upload)
         run: npm run pack:check
       - name: end to end with the packed package (npm pack, global install, npx) against the local sample app

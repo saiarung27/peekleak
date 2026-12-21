@@ -71,7 +71,9 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   const parts = ['critical', 'high', 'medium', 'low'].filter((k) => s[k]).map((k) => SEV_LABEL[k](`${s[k]} ${k}`));
   out.push(`  ${parts.length ? parts.join(dim(' · ')) : green('0 issues')}${hidden ? dim(` · ${hidden} info (use --verbose)`) : ''}`);
   const st = r.stats || {};
-  out.push(dim(`  Checked 1 page, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
+  const pages = st.pages || 1;
+  const how = r.browser?.used ? ` with ${safe(String(r.browser.version || 'Chrome').split('/').slice(0, 2).join(' '))}, ${r.browser.requests} browser requests${r.browser.blockedWrites?.length ? `, ${r.browser.blockedWrites.length} writes blocked` : ''}` : '';
+  out.push(dim(`  Checked ${pages} page${pages === 1 ? '' : 's'}${how}, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
   for (const n of r.notes || []) out.push(dim(`  ${safe(n)}`));
   out.push('');
   return out.join('\n');

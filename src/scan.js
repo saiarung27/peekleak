@@ -1,5 +1,5 @@
 import { Budget } from './http.js';
-import { crawl } from './crawl.js';
+import { crawl, ingestSourceMap, sameSite } from './crawl.js';
 import { scanText, SEV_RANK } from './detect.js';
 import { probe } from './probes.js';
 import { findSupabase, findFirebase, platformFindings } from './platforms.js';
@@ -7,6 +7,9 @@ import { checkOwnership } from './verify.js';
 import { runDeep } from './deep.js';
 import { NAME, VERSION } from './name.js';
 import { isLocalHostname } from './net.js';
+import { analyzeBrowse } from './observed.js';
+
+const BACKEND_HOST = /(?:\.supabase\.co|\.supabase\.in|\.firebaseio\.com|\.firebasedatabase\.app|firestore\.googleapis\.com|\.cloudfunctions\.net|\.run\.app)$/;
 
 export function normalizeTarget(input) {
   let s = String(input || '').trim();
@@ -58,10 +61,47 @@ async function scanWith(target, budget, opts, started) {
     return report;
   }
 
+  // Real browser: run the app's JavaScript, record scripts and requests it makes.
+  let observedFindings = [];
+  if (opts.browser) {
+    onProgress({ type: 'phase', name: 'browser' });
+    const { browse } = await import('./browse.js');
+    const b = await browse(site, { budget, extraHosts: opts.allowHosts || [], maxPages: opts.maxPages || 8, chromePath: opts.chromePath, onProgress });
+    report.browser = summarizeBrowser(b, site, opts.allowHosts || []);
+    if (!b.used) {
+      if (opts.browser === 'required') report.errors.push({ url: site, error: b.errors[0] || 'browser not available' });
+      else report.notes.push(`Static crawl only: ${b.errors[0] || 'no browser available'}. Install Chrome or set PEEKLEAK_CHROME to see what the app loads at run time.`);
+    } else {
+      for (const e of b.errors) report.notes.push(e);
+      const known = new Set(c.files.map((f) => f.url));
+      const scope = (u) => sameSite(u, site, opts.allowHosts || []);
+      for (const sc of b.scripts) {
+        if (known.has(sc.url)) continue;
+        known.add(sc.url);
+        c.files.push({ url: sc.url, kind: 'js', text: sc.text, viaBrowser: true });
+        c.jsCount = (c.jsCount || 0) + 1;
+        await ingestSourceMap(sc.url, sc.text, { headers: new Headers(sc.headers || {}) }, { budget, scope, mapsSeen: c.mapsSeen || new Set(), result: c });
+      }
+      for (const d of b.documents) if (!known.has(d.url)) c.files.push({ url: d.url, kind: 'html', text: d.text, viaBrowser: true });
+      for (const r of b.responses) {
+        let host = '';
+        try {
+          host = new URL(r.url).hostname;
+        } catch {
+          continue;
+        }
+        if (scope(r.url) || BACKEND_HOST.test(host)) c.files.push({ url: r.url, kind: 'response', text: r.text, viaBrowser: true, transient: true });
+      }
+      const a = analyzeBrowse(b);
+      observedFindings = a.findings;
+      report.observed = a.observed;
+    }
+  }
+
   onProgress({ type: 'phase', name: 'secrets' });
   const secrets = [];
   for (const f of c.files) {
-    for (const s of scanText(f.text, f.url, { kind: f.kind === 'source' ? 'source-map' : 'bundle' })) {
+    for (const s of scanText(f.text, f.url, { kind: f.kind === 'source' ? 'source-map' : f.kind === 'response' ? 'response' : 'bundle' })) {
       s.location.truncated = !!f.truncated || undefined;
       secrets.push(s);
     }
@@ -112,7 +152,7 @@ async function scanWith(target, budget, opts, started) {
     firestoreCollectionsInCode: firebase.collections,
   };
 
-  report.findings.push(...secretFindings, ...exposed.map(({ secrets: _s, ...e }) => e), ...platformFindings({ supabase, firebase }));
+  report.findings.push(...secretFindings, ...exposed.map(({ secrets: _s, ...e }) => e), ...platformFindings({ supabase, firebase }), ...observedFindings);
 
   if (opts.deep) {
     onProgress({ type: 'phase', name: 'ownership' });
@@ -151,10 +191,11 @@ async function scanWith(target, budget, opts, started) {
     ...report.stats,
     requests: budget.requests,
     bytes: budget.bytes,
-    pages: 1,
+    pages: report.browser?.pages?.length || 1,
     scripts: c.jsCount || 0,
     sourceMaps: c.sourceMaps.length,
     sourceFilesFromMaps: c.files.filter((f) => f.kind === 'source').length,
+    scriptsOnlySeenByBrowser: c.files.filter((f) => f.kind === 'js' && f.viaBrowser).length,
     thirdPartyHostsSkipped: c.thirdParty,
     truncatedFiles: budget.truncated.length,
   };
@@ -163,4 +204,36 @@ async function scanWith(target, budget, opts, started) {
   report.durationMs = Date.now() - started;
   onProgress({ type: 'done' });
   return report;
+}
+
+/** What goes in the report about the browser run: counts, hosts and paths, never bodies or query strings. */
+function summarizeBrowser(b, site, extraHosts) {
+  if (!b.used) return { used: false, reason: b.errors[0] || 'not available' };
+  const thirdParty = new Set();
+  for (const r of b.requests) {
+    try {
+      if (!sameSite(r.url, site, extraHosts)) thirdParty.add(new URL(r.url).host);
+    } catch {
+      /* ignore */
+    }
+  }
+  const strip = (u) => {
+    try {
+      const x = new URL(u);
+      return x.origin + x.pathname;
+    } catch {
+      return '(invalid url)';
+    }
+  };
+  return {
+    used: true,
+    version: b.version,
+    pages: b.pages.map(strip),
+    requests: b.requests.length,
+    scripts: b.scripts.length,
+    blockedWrites: b.blocked.map((w) => ({ method: w.method, url: strip(w.url), bodyKeys: w.body?.keys || [] })).slice(0, 50),
+    thirdPartyHosts: [...thirdParty].sort(),
+    offsiteNavigationsBlocked: b.offsite.length,
+    refusedConnections: b.egress?.refused || [],
+  };
 }
