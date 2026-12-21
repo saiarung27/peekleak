@@ -33,6 +33,8 @@ Options
   --sarif-file <file>      Also write SARIF to a file (with text on screen)
   --json-file <file>       Also write JSON to a file
   --summary-file <file>    Append a Markdown summary (e.g. $GITHUB_STEP_SUMMARY)
+  --save-sources <dir>     Write the source files recovered from source maps (and,
+                           with --deep, an exposed .git) to a folder to review
   --config <file>          Suppressions with reasons and expiry (default .peekleak.json)
   --baseline <file>        Report only findings that are not in this baseline
   --write-baseline <file>  Save today's findings as the baseline
@@ -74,6 +76,7 @@ export function parseArgs(argv) {
     else if (a === '--chrome') o.chromePath = next();
     else if (a === '--config') o.config = next();
     else if (a === '--state') o.state = next();
+    else if (a === '--save-sources') o.saveSources = next();
     else if (a === '--sarif-file') o.sarifFile = next();
     else if (a === '--json-file') o.jsonFile = next();
     else if (a === '--summary-file') o.summaryFile = next();
@@ -176,7 +179,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     const { existsSync, statSync } = await import('node:fs');
     if (existsSync(o._[0]) && statSync(o._[0]).isDirectory()) {
       const { scanDir } = await import('./dir.js');
-      const report = scanDir(o._[0]);
+      const report = scanDir(o._[0], { saveSources: o.saveSources });
       return finish(report);
     }
     const isTty = stderr.isTTY && !o.format;
@@ -191,6 +194,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       browser: o.browser === 'off' ? false : o.browser === 'on' ? 'required' : 'auto',
       chromePath: o.chromePath,
       maxPages: o.maxPages,
+      saveSources: o.saveSources,
       budget: { maxRequests: o.maxRequests || 400, timeoutMs: (o.timeout || 15) * 1000 },
       onProgress: (p) => {
         if (!isTty) return;

@@ -10,6 +10,7 @@ import { scanText, SEV_RANK } from './detect.js';
 import { parseSourceMap } from './crawl.js';
 import { findSupabase, findFirebase, platformFindings } from './platforms.js';
 import { NAME, VERSION } from './name.js';
+import { saveSources as saveSourcesSync } from './save.js';
 
 /** Path for reports: relative to the working folder when inside it (as code scanning expects), absolute otherwise. */
 function show(p) {
@@ -70,7 +71,7 @@ function walk(root, out, skipped, budget) {
 }
 
 /** Scan a build folder. The report has the same shape as a URL scan (mode "build"). */
-export function scanDir(dir, { onProgress = () => {} } = {}) {
+export function scanDir(dir, { onProgress = () => {}, saveSources: saveTo = null } = {}) {
   const started = Date.now();
   const abs = resolve(dir);
   if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error(`${dir} is not a folder`);
@@ -164,6 +165,10 @@ export function scanDir(dir, { onProgress = () => {} } = {}) {
       fix: e.kind === 'env' ? 'Remove it from the build output (check your copy step and the public/ folder) and rotate any secrets it contains.' : 'Make sure the .git folder is not copied into the build output.',
       location: { source: rel(e.path) },
     });
+  }
+  if (saveTo) {
+    const files = scanned.filter((f) => f.kind === 'source').map((f) => ({ path: `maps/${f.url.split(' → ').pop()}`, text: f.text }));
+    report.notes.push(`Saved ${saveSourcesSync(files, saveTo)} recovered source files to ${saveTo}.`);
   }
   const textFiles = scanned.map((f) => ({ url: f.url, text: f.text }));
   const supabase = findSupabase(textFiles);

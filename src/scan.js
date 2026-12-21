@@ -174,6 +174,41 @@ async function scanWith(target, budget, opts, started) {
       }
       report.findings.push(...d.findings);
       Object.assign(report.stats, d.stats);
+      // An exposed .git: rebuild it in memory and scan current files, older versions and commit messages.
+      if (exposed.some((e) => e.id === 'exposed-git')) {
+        onProgress({ type: 'phase', name: 'git history' });
+        const { dumpGit } = await import('./gitdump.js');
+        const gitBase = new URL('/.git/', site).href;
+        const g = await dumpGit(gitBase, { budget });
+        const before = report.findings.length;
+        const seen = new Set(report.findings.filter((f) => f.fingerprint).map((f) => `${f.id}:${f.fingerprint}`));
+        const add = (text, label) => {
+          for (const s of scanText(text, label, { kind: 'git' })) {
+            const k = `${s.id}:${s.fingerprint}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            report.findings.push({ ...s, alsoAt: [] });
+          }
+        };
+        for (const f of g.files) {
+          add(f.text, `${gitBase} → ${f.path} @ ${f.commit.slice(0, 7)}`);
+          c.files.push({ url: `${gitBase} → ${f.path}`, kind: 'git', text: f.text, transient: true, savePath: `git/${f.path}` });
+        }
+        for (const m of g.messages) add(m.text, `${gitBase} → commit ${m.commit.slice(0, 7)} message`);
+        if (g.head) {
+          report.findings.push({
+            id: 'git-history-rebuilt',
+            kind: 'deep',
+            severity: 'high',
+            confidence: 'high',
+            title: `Your public .git gives away ${g.files.length} file${g.files.length === 1 ? '' : 's'} from ${g.commits} commit${g.commits === 1 ? '' : 's'}${g.branch ? ` (branch ${g.branch})` : ''}`,
+            detail: `Rebuilt from ${g.objects} objects${g.packs ? ` and ${g.packs} pack file${g.packs > 1 ? 's' : ''}` : ''}; ${report.findings.length - before} secret${report.findings.length - before === 1 ? '' : 's'} found in files and history that the site's pages don't show.${g.errors.length ? ` Partial: ${g.errors[0]}.` : ''}${budget.canRequest() ? '' : ' Stopped at the request budget; raise --max-requests to rebuild more.'}`,
+            why: 'Anyone can download your source code and its full history, including secrets that a later commit deleted.',
+            fix: 'Block /.git on your host (or stop copying it into the deploy), then rotate every secret that was ever committed. Deleting a key in a later commit does not remove it from history.',
+            location: { source: gitBase + 'HEAD' },
+          });
+        }
+      }
     } else {
       report.notes.push(`Deep checks skipped: ownership not proven (${own.reason}). Run "${NAME} verify ${site}" for steps.`);
     }
@@ -181,6 +216,12 @@ async function scanWith(target, budget, opts, started) {
     report.notes.push(`Backend access rules can't be seen from outside. To test them, start with:`, `  ${NAME} verify ${site}`);
   }
 
+  if (opts.saveSources) {
+    const { saveSources } = await import('./save.js');
+    const keep = c.files.filter((f) => f.kind === 'source' || f.kind === 'git').map((f) => ({ path: f.savePath || `maps/${f.url.split(' → ').pop()}`, text: f.text }));
+    const n = saveSources(keep, opts.saveSources);
+    report.notes.push(`Saved ${n} recovered source file${n === 1 ? '' : 's'} to ${opts.saveSources}.`);
+  }
   for (const f of report.findings) {
     delete f.value; // never keep raw secret values in a report
     delete f.offset;
