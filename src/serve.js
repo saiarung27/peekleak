@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { scan } from './scan.js';
 import { NAME, VERSION } from './name.js';
+import { applyTriage } from './triage.js';
 
 const PAGE = () => readFileSync(fileURLToPath(new URL('./ui.html', import.meta.url)), 'utf8').replaceAll('{{NAME}}', NAME).replaceAll('{{VERSION}}', VERSION);
 
@@ -51,7 +52,8 @@ export function createApp({ token = randomBytes(16).toString('hex'), scanFn = sc
         return;
       }
       try {
-        const report = await scanFn(String(input.url || ''), { deep: !!input.deep });
+        const report = await scanFn(String(input.url || ''), { deep: !!input.deep, browser: process.env.PEEKLEAK_BROWSER === 'off' ? false : 'auto' });
+        if (report?.findings) applyTriage(report);
         res.writeHead(200, { ...sec, 'content-type': 'application/json' }).end(JSON.stringify(report));
       } catch (e) {
         res.writeHead(400, { ...sec, 'content-type': 'application/json' }).end(JSON.stringify({ error: e.message }));

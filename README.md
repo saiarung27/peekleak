@@ -184,6 +184,24 @@ Two honest caveats about these numbers:
 - **The one false alarm is a real Google Maps key** that MUI publishes on purpose in its docs. peekleak recognises the Maps context and rates it low, but the benchmark still counts it, because it is not a leak.
 - **The planted keys are synthetic.** They follow each provider's documented format, but they were generated, not taken from real leaks. So the recall figure measures how well peekleak sees through hiding, not how complete its list of formats is.
 
+## How it compares
+
+Checked against public documentation on 2026-12-21; details and sources in [docs/PRIOR_ART.md](docs/PRIOR_ART.md).
+
+| | peekleak | Katana | ZAP baseline | vibeleak | TruffleHog / Gitleaks |
+|---|---|---|---|---|---|
+| Starts from a live URL | yes | yes | yes | yes | no (repos, files, buckets) |
+| Runs the app in a real browser | yes | yes | yes (AJAX spider) | no | no |
+| Provider-specific key validation | yes, 34 rules | knowledge base | not its focus | Supabase keys | yes, hundreds of detectors |
+| Rows sent to visitors / open tables, counts only | Supabase and Firebase | no | no | Supabase (reads 1 row per table) | no |
+| Scans a build folder before deploy, public part only | yes | no | no | no | files, without knowing what is public |
+| Rebuilds an exposed `.git` and scans its history | yes (owner only) | no | no | no | history of repos you have |
+| Never sends a write | enforced and tested | n/a | baseline is passive | GET only | n/a |
+| Published accuracy on whole apps | yes | no | no | no | detector tests |
+| Dependencies | none | Go binary | Docker | none | Go binary |
+
+Where another tool is better at one job, use it: Katana for large-scale crawling, TruffleHog for the widest set of key formats in your repositories.
+
 ## What this can't see
 
 A clean result is not proof of safety. peekleak cannot see:

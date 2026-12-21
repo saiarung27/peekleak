@@ -1,7 +1,7 @@
 {
   "name": "peekleak",
-  "version": "0.1.0",
-  "description": "See what an attacker can see from your app's web address: leaked API keys in JS bundles, open Supabase/Firebase data, public .env and .git. Read-only, zero dependencies.",
+  "version": "0.2.0",
+  "description": "See what an attacker can see from your app's web address, and stop leaks before deploy: leaked API keys (also those loaded at run time, via headless Chrome), database rows sent to every visitor, open Supabase/Firebase data, public .env/.git. Read-only, zero dependencies.",
   "keywords": [
     "security",
     "secrets",
@@ -15,7 +15,13 @@
     "api-keys",
     "leak",
     "scanner",
-    "rls"
+    "rls",
+    "github-action",
+    "sarif",
+    "headless-chrome",
+    "pre-deploy",
+    "nextjs",
+    "vite"
   ],
   "homepage": "https://github.com/saiarung27/peekleak#readme",
   "bugs": {
