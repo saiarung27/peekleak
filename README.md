@@ -27,7 +27,7 @@ No account, no dependencies, nothing sent anywhere except to your own site. It n
 
 ## What it finds
 
-**Without any setup (passive, read-only).** peekleak fetches your page, every script it loads from your own site, the chunks those scripts import, and their source maps. Then, if a Chromium-based browser is installed, it loads the app in headless Chrome and visits up to 8 same-site pages, recording every script the app runs and every request it makes, so keys and data that only appear once JavaScript runs are found too (see [the benchmark](bench/WEB_RESULTS.md): a plain fetch found 7 of 12 planted problems, the browser all 12). It reads string literals in all of them, undoes the usual ways keys get hidden or mangled by bundlers, and runs 34 detection rules built on provider-specific formats, with checksums or decoding where the provider allows it:
+**Without any setup (passive, read-only).** peekleak fetches your page, every script it loads from your own site, the chunks those scripts import, and their source maps. Then, if a Chromium-based browser is installed, it loads the app in headless Chrome and visits up to 8 same-site pages, recording every script the app runs and every request it makes, so keys and data that only appear once JavaScript runs are found too (see [the benchmark](bench/WEB_RESULTS.md): a plain fetch found 8 of 14 planted problems, the browser all 14). It reads string literals in all of them, undoes the usual ways keys get hidden or mangled by bundlers, and runs 34 detection rules built on provider-specific formats, with checksums or decoding where the provider allows it:
 
 | | |
 |---|---|
@@ -158,11 +158,11 @@ Exit codes: `0` nothing at or above `--fail-on` (default `high`), `1` findings, 
 
 Two benchmarks, both run in CI on every change.
 
-**Whole apps** ([`bench/web.js`](bench/web.js), results in [`bench/WEB_RESULTS.md`](bench/WEB_RESULTS.md)): 19 labelled local apps, each with a real misconfiguration seen in AI-built apps or its safe look-alike (secrets loaded at run time, rows sent on page load, RLS on and off, `.env` and `.git` served or not, single-page apps that answer every path, CORS echoing any origin or a fixed list, GraphQL introspection on and off, ...). Each is scanned end to end with the real scanner.
+**Whole apps** ([`bench/web.js`](bench/web.js), results in [`bench/WEB_RESULTS.md`](bench/WEB_RESULTS.md)): 22 labelled local apps, each with a real misconfiguration seen in AI-built apps or its safe look-alike (secrets loaded at run time, rows sent on page load, RLS on and off, `.env` and `.git` served or not, single-page apps that answer every path, CORS echoing any origin or a fixed list, GraphQL introspection on and off, ...). Each is scanned end to end with the real scanner.
 
 | | Static crawl only | With the browser |
 |---|---|---|
-| Problems found | 7 of 12 | **12 of 12** |
+| Problems found | 8 of 14 | **14 of 14** |
 | False alarms on the safe look-alikes | 0 | **0** |
 | Write requests sent | 0 | **0** |
 

@@ -95,7 +95,7 @@ HEAD, the branch ref (or `packed-refs`), then commits, trees and blobs from loos
 
 ## Measuring accuracy (`bench/`)
 
-`bench/web.js` scans 19 labelled local apps end to end, static and with the browser; see `bench/WEB_RESULTS.md`. The rest of this section is about the secret-detection benchmark.
+`bench/web.js` scans 22 labelled local apps end to end, static and with the browser; see `bench/WEB_RESULTS.md`. The rest of this section is about the secret-detection benchmark.
 
 
 - **Positives.** 26 key types, each generated in its provider's documented format (with valid checksums and JWT structure where applicable), embedded in 14 realistic hiding styles: 2,028 planted secrets plus 156 XOR-encrypted ones that are expected to be missed. Each positive file must produce exactly the expected finding; any extra finding counts as a false positive.

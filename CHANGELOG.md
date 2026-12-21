@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format follows
 - **`peekleak monitor`:** several sites from `.peekleak.json`, only new findings reported, small state file without secrets.
 - `--sarif-file`, `--json-file`, `--summary-file` (Markdown), `--save-sources`.
 - SARIF: repo-relative paths, stable fingerprints, `security-severity`, rule help; validated against the SARIF 2.1.0 schema in CI.
-- Whole-app benchmark (`npm run bench:web`): 19 labelled local apps, static vs browser.
+- Whole-app benchmark (`npm run bench:web`): 22 labelled local apps, static vs browser.
 - `docs/PRIOR_ART.md`: what other tools do and where peekleak fits.
 
 ## [0.1.0] - Unreleased
