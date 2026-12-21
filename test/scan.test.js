@@ -99,6 +99,7 @@ test('deep mode with file proof tests backend rules, read-only, without reading 
   }
   const profiles = r.findings.find((f) => f.id === 'supabase-table-readable');
   assert.match(profiles.detail, /1234 rows/);
+  assert.match(profiles.detail, /Personal-looking: email, full_name/, "column names from the public API description flag personal data");
   assert.ok(!r.findings.some((f) => f.title.includes('admin_notes')), 'protected table not reported');
   // read-only: GET/HEAD only, and Supabase tables are only ever HEAD-requested (no row data)
   assert.deepEqual([...new Set(be.log.map((l) => l.method))].sort(), ['GET', 'HEAD']);

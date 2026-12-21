@@ -32,7 +32,7 @@ export async function startBackend({ fakes, siteOrigin = () => '', port = 0 }) {
     const anonOk = req.headers.apikey === fakes.supabaseAnon;
     if (u.pathname === '/rest/v1/' ) {
       if (!anonOk) return J(401, { message: 'no key' });
-      return J(200, { swagger: '2.0', paths: { '/': {}, '/profiles': {}, '/orders': {}, '/admin_notes': {}, '/rpc/get_stats': {} } });
+      return J(200, { swagger: '2.0', paths: { '/': {}, '/profiles': {}, '/orders': {}, '/admin_notes': {}, '/rpc/get_stats': {} }, definitions: { profiles: { properties: { id: {}, email: {}, full_name: {}, avatar_url: {} } } } });
     }
     const t = /^\/rest\/v1\/(\w+)$/.exec(u.pathname);
     if (t) {

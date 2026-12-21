@@ -160,7 +160,7 @@ async function scanWith(target, budget, opts, started) {
     report.ownership = own;
     if (own.verified) {
       onProgress({ type: 'phase', name: 'deep' });
-      const d = await runDeep({ files: c.files, supabase, firebase, secrets: secretFindings, siteOrigin: new URL(site).origin, budget, endpoints: opts.endpoints });
+      const d = await runDeep({ files: c.files, supabase, firebase, secrets: secretFindings, siteOrigin: new URL(site).origin, budget, endpoints: opts.endpoints, observed: report.observed });
       // A deep confirmation (Gemini enabled, key still live) replaces the passive
       // finding for the same key, keeping its masked value, fingerprint and other places.
       for (const f of d.findings) {
