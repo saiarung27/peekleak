@@ -157,3 +157,26 @@ export function renderSarif(r) {
     2,
   );
 }
+
+/** Markdown for a GitHub job summary or PR comment. Masked values only. */
+export function renderMarkdown(r) {
+  const esc = (v) => String(v ?? '').replace(/[|<>`*_[\]]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
+  const out = [];
+  const what = r.mode === 'build' ? `build output \`${esc(r.target).replace(/\\/g, '')}\`` : esc(r.finalUrl || r.target);
+  const s = r.summary || {};
+  const counts = ['critical', 'high', 'medium', 'low'].filter((k) => s[k]).map((k) => `${s[k]} ${k}`);
+  out.push(`### ${NAME}: ${counts.length ? counts.join(', ') : 'no issues found'}`);
+  out.push('');
+  out.push(`Scanned ${what} with ${NAME} ${VERSION}.`);
+  out.push('');
+  const shown = r.findings.filter((f) => f.severity !== 'info');
+  if (shown.length) {
+    out.push('| Severity | Finding | Where | Fix |');
+    out.push('|---|---|---|---|');
+    for (const f of shown.slice(0, 50)) out.push(`| ${f.severity} | ${esc(f.title)}${f.masked ? ` (${esc(f.masked)})` : ''} | ${esc(f.location?.source || '')}${f.location?.line ? `:${f.location.line}` : ''} | ${esc(f.fix)} |`);
+    if (shown.length > 50) out.push(`| | …and ${shown.length - 50} more | | |`);
+    out.push('');
+  }
+  for (const n of r.notes || []) out.push(`- ${esc(n)}`);
+  return out.join('\n') + '\n';
+}

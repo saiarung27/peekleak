@@ -60,3 +60,47 @@ jobs:
           key: bench-${{ hashFiles('bench/packages.json') }}
       - name: precision and recall must stay at or above 99%
         run: npm run bench -- --check
+
+  # The GitHub Action itself (uses: ./) on real Vite and Next.js builds with
+  # fake keys planted the way AI-built apps leak them.
+  action-on-real-builds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: build real apps (npm create vite, next build)
+        run: node scripts/real-builds.js "$RUNNER_TEMP/apps"
+      - name: pre-deploy check of the Vite build
+        id: vite
+        continue-on-error: true
+        uses: ./
+        with:
+          target: ${{ runner.temp }}/apps/vite-app/dist
+          sarif-file: vite.sarif
+      - name: pre-deploy check of the Next.js build
+        id: next
+        continue-on-error: true
+        uses: ./
+        with:
+          target: ${{ runner.temp }}/apps/next-app
+          sarif-file: next.sarif
+      - name: the action failed both builds for the right reasons
+        env:
+          VITE_CODE: ${{ steps.vite.outputs.exit-code }}
+          NEXT_CODE: ${{ steps.next.outputs.exit-code }}
+        run: |
+          set -e
+          test "$VITE_CODE" = 1 && test "$NEXT_CODE" = 1
+          jq -e '[.runs[0].results[].ruleId] | index("openai-key") and index("public-source-maps")' vite.sarif
+          jq -e '[.runs[0].results[].ruleId] | index("groq-key")' next.sarif
+          jq -e '[.runs[0].results[].ruleId] | (index("stripe-secret-key") | not) and (index("supabase-service-role") | not)' next.sarif
+          ! grep -q 'sk_live_\|sk-proj-[A-Za-z0-9_-]\{40\}' vite.sarif next.sarif
+      - name: SARIF is valid against the SARIF 2.1.0 schema
+        run: |
+          curl -fsSL https://json.schemastore.org/sarif-2.1.0.json -o sarif-schema.json
+          npx --yes ajv-cli@5 validate --spec=draft7 --strict=false -c ajv-formats -s sarif-schema.json -d vite.sarif -d next.sarif

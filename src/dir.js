@@ -11,6 +11,12 @@ import { parseSourceMap } from './crawl.js';
 import { findSupabase, findFirebase, platformFindings } from './platforms.js';
 import { NAME, VERSION } from './name.js';
 
+/** Path for reports: relative to the working folder when inside it (as code scanning expects), absolute otherwise. */
+function show(p) {
+  const r = relative(process.cwd(), p);
+  return (!r ? '.' : r.startsWith('..') || resolve(r) !== resolve(p) ? p : r).split(sep).join('/');
+}
+
 const TEXT_EXT = /\.(?:m?js|cjs|jsx|ts|tsx|html?|json|map|txt|xml|webmanifest|css|svg|env|ya?ml|toml|ini|conf|md)$/i;
 const MAX_FILE = 15 * 1024 * 1024;
 const MAX_FILES = 20000;
@@ -77,7 +83,7 @@ export function scanDir(dir, { onProgress = () => {} } = {}) {
     finalUrl: abs,
     startedAt: new Date(started).toISOString(),
     mode: 'build',
-    build: { framework: layout.framework, publicRoots: layout.roots.map((r) => relative(process.cwd(), r) || '.'), skipped: layout.skipped.filter((s) => existsSync(s)).map((s) => relative(process.cwd(), s)) },
+    build: { framework: layout.framework, publicRoots: layout.roots.map(show), skipped: layout.skipped.filter((s) => existsSync(s)).map(show) },
     findings: [],
     stats: {},
     errors: [],
@@ -87,7 +93,7 @@ export function scanDir(dir, { onProgress = () => {} } = {}) {
     report.errors.push({ url: abs, error: `no public output found for ${layout.framework}` });
     return report;
   }
-  const rel = (p) => relative(process.cwd(), p).split(sep).join('/');
+  const rel = show;
   const scanned = [];
   const bySecret = new Map();
   const maps = [];

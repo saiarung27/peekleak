@@ -1,5 +1,6 @@
 import { scan } from './scan.js';
-import { renderText, renderJson, renderSarif, safe } from './report.js';
+import { renderText, renderJson, renderSarif, renderMarkdown, safe } from './report.js';
+import { writeFileSync, appendFileSync } from 'node:fs';
 import { instructions, checkOwnership } from './verify.js';
 import { SEV_RANK } from './detect.js';
 import { NAME, VERSION } from './name.js';
@@ -27,6 +28,9 @@ Options
   --no-browser             Same as --browser off
   --chrome <path>          Chrome/Chromium/Edge to use (or set PEEKLEAK_CHROME)
   --max-pages <n>          Same-site pages the browser visits (default 8)
+  --sarif-file <file>      Also write SARIF to a file (with text on screen)
+  --json-file <file>       Also write JSON to a file
+  --summary-file <file>    Append a Markdown summary (e.g. $GITHUB_STEP_SUMMARY)
   --config <file>          Suppressions with reasons and expiry (default .peekleak.json)
   --baseline <file>        Report only findings that are not in this baseline
   --write-baseline <file>  Save today's findings as the baseline
@@ -67,6 +71,9 @@ export function parseArgs(argv) {
     else if (a.startsWith('--browser=')) o.browser = a.slice(10);
     else if (a === '--chrome') o.chromePath = next();
     else if (a === '--config') o.config = next();
+    else if (a === '--sarif-file') o.sarifFile = next();
+    else if (a === '--json-file') o.jsonFile = next();
+    else if (a === '--summary-file') o.summaryFile = next();
     else if (a === '--baseline') o.baseline = next();
     else if (a === '--write-baseline') o.writeBaseline = next();
     else if (a === '--max-pages') o.maxPages = positiveInt(a, next(), 200);
@@ -103,6 +110,9 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       }
       if (o.baseline) applyTriage(report, { baseline: loadBaseline(o.baseline) });
     }
+    if (o.sarifFile) writeFileSync(o.sarifFile, renderSarif(report) + '\n');
+    if (o.jsonFile) writeFileSync(o.jsonFile, renderJson(report) + '\n');
+    if (o.summaryFile) appendFileSync(o.summaryFile, renderMarkdown(report));
     const text = o.format === 'json' ? renderJson(report) : o.format === 'sarif' ? renderSarif(report) : renderText(report, { verbose: o.verbose, compact: o.compact });
     stdout.write(text + '\n');
     if (report.errors?.length && !report.finalUrl) return 2;
