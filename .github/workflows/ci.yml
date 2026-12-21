@@ -109,6 +109,16 @@ jobs:
           jq -e '[.runs[0].results[].ruleId] | index("groq-key")' next.sarif
           jq -e '[.runs[0].results[].ruleId] | (index("stripe-secret-key") | not) and (index("supabase-service-role") | not)' next.sarif
           ! grep -q 'sk_live_\|sk-proj-[A-Za-z0-9_-]\{40\}' vite.sarif next.sarif
+      - name: the real Vite build served locally, scanned by URL with real Chrome
+        run: |
+          node scripts/serve-static.js "$RUNNER_TEMP/apps/vite-app/dist" 4173 &
+          sleep 1
+          set +e
+          node bin/peekleak.js http://127.0.0.1:4173 --browser on --json-file vite-url.json --fail-on high
+          code=$?
+          set -e
+          test "$code" = 1
+          jq -e '.browser.used and ([.findings[].id] | index("openai-key")) and ([.findings[].id] | index("public-source-maps"))' vite-url.json
       - name: SARIF is valid against the SARIF 2.1.0 schema
         run: |
           curl -fsSL https://json.schemastore.org/sarif-2.1.0.json -o sarif-schema.json
