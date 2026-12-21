@@ -149,21 +149,37 @@ export function analyzeBrowse(b) {
       columns: cols,
     });
   }
-  if (b.blocked.length) {
-    const sample = b.blocked.slice(0, 5).map((w) => `${w.method} ${pathOf(w.url)}`);
+  // Analytics beacons and real-user-monitoring pings are writes too, but not worth a finding.
+  const meaningful = b.blocked.filter((w) => !isTelemetry(w));
+  if (meaningful.length) {
+    const sample = meaningful.slice(0, 5).map((w) => `${w.method} ${pathOf(w.url)}`);
     findings.push({
       id: 'page-writes-on-load',
       kind: 'observed',
       severity: 'info',
       confidence: 'high',
-      title: `The app tried ${b.blocked.length} write request${b.blocked.length > 1 ? 's' : ''} while loading; peekleak blocked them`,
-      detail: sample.join(', ') + (b.blocked.length > 5 ? ', …' : ''),
+      title: `The app tried ${meaningful.length} write request${meaningful.length > 1 ? 's' : ''} while loading; peekleak blocked ${meaningful.length > 1 ? 'them' : 'it'}`,
+      detail: sample.join(', ') + (meaningful.length > 5 ? ', …' : ''),
       why: 'peekleak never lets a scan change data, so these requests were recorded and not sent. Endpoints the app writes to without login are worth checking.',
       fix: 'No action needed for the scan. Make sure each of these endpoints checks who is calling.',
       location: { source: b.pages[0] },
     });
   }
   return { findings, observed: Object.fromEntries(Object.entries(observed).map(([k, v]) => [k, [...v]])) };
+}
+
+const TELEMETRY_HOST = /(?:^|\.)(google-analytics\.com|analytics\.google\.com|googletagmanager\.com|doubleclick\.net|segment\.(?:io|com)|mixpanel\.com|amplitude\.com|posthog\.com|plausible\.io|sentry\.io|ingest\.sentry\.io|datadoghq\.com|browser-intake-datadoghq\.com|newrelic\.com|nr-data\.net|hotjar\.(?:com|io)|clarity\.ms|fullstory\.com|logrocket\.(?:io|com)|vercel-insights\.com|vitals\.vercel-insights\.com|cloudflareinsights\.com)$/i;
+const TELEMETRY_PATH = /\/(cdn-cgi\/rum|_vercel\/(?:insights|speed-insights)|beacon|collect|telemetry|analytics(?:\/|$)|rum(?:\/|$)|track(?:ing)?(?:\/|$)|events?(?:\/|$)|hit(?:\/|$)|ingest|metrics|vitals|log(?:s)?(?:\/|$)|pixel|ping(?:\/|$))/i;
+
+/** A write that is an analytics beacon or monitoring ping, not app data. */
+export function isTelemetry(w) {
+  if (w.type === 'Ping' || w.type === 'CSPViolationReport') return true;
+  try {
+    const u = new URL(w.url);
+    return TELEMETRY_HOST.test(u.hostname) || TELEMETRY_PATH.test(u.pathname);
+  } catch {
+    return false;
+  }
 }
 
 /** host + path, no query (queries can carry keys). */

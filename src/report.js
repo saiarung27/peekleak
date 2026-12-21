@@ -86,7 +86,7 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
     return out.join('\n');
   }
   const pages = st.pages || 1;
-  const how = r.browser?.used ? ` with ${safe(String(r.browser.version || 'Chrome').split('/').slice(0, 2).join(' '))}, ${r.browser.requests} browser requests${r.browser.blockedWrites?.length ? `, ${r.browser.blockedWrites.length} writes blocked` : ''}` : '';
+  const how = r.browser?.used ? ` with ${safe(String(r.browser.version || 'Chrome').split('/').slice(0, 2).join(' '))}, ${r.browser.requests} browser requests${r.browser.blockedWrites?.length ? `, ${r.browser.blockedWrites.length} write${r.browser.blockedWrites.length === 1 ? '' : 's'} blocked` : ''}` : '';
   out.push(dim(`  Checked ${pages} page${pages === 1 ? '' : 's'}${how}, ${st.scripts || 0} script${st.scripts === 1 ? '' : 's'}, ${st.sourceMaps || 0} source map${st.sourceMaps === 1 ? '' : 's'} and ${r.mode === 'deep' ? 'your backend' : 'common leaked files'} in ${(r.durationMs / 1000).toFixed(1)}s (${st.requests} requests, read-only).`));
   const eps = r.api?.endpoints || [];
   if (eps.length) {

@@ -168,7 +168,7 @@ test('analyzeBrowse: rows on load become a finding; personal columns raise it to
       { url: 'https://x.supabase.co/rest/v1/products', text: '[{"id":1,"title":"Mug"}]', headers: {}, rec: null },
       { url: 'https://x.supabase.co/rest/v1/private_notes', text: '[{"id":1,"body":"x"}]', headers: {}, rec: null },
     ],
-    blocked: [{ method: 'POST', url: 'https://app.example/api/track?token=abc', type: 'Fetch', body: { type: 'object', keys: ['event'] }, auth: {} }],
+    blocked: [{ method: 'POST', url: 'https://app.example/api/cart?token=abc', type: 'Fetch', body: { type: 'object', keys: ['item'] }, auth: {} }, { method: 'POST', url: 'https://app.example/cdn-cgi/rum', type: 'Ping', auth: {} }],
     offsite: [],
   };
   b.responses.forEach((r, i) => (r.rec = b.requests[i]));
@@ -181,6 +181,7 @@ test('analyzeBrowse: rows on load become a finding; personal columns raise it to
   assert.ok(!findings.some((f) => f.title.includes('private_notes')), 'a request with a session cookie is not "every visitor"');
   const w = findings.find((f) => f.id === 'page-writes-on-load');
   assert.ok(w && !w.detail.includes('token=abc'), 'query strings stay out of reports');
+  assert.match(w.title, /tried 1 write request/, 'analytics beacons are not counted');
   assert.deepEqual(observed.supabaseTables.sort(), ['private_notes', 'products', 'profiles']);
   const text = JSON.stringify(findings);
   for (const e of ROW_EMAILS) assert.ok(!text.includes(e), 'row values never reach findings');
@@ -210,7 +211,8 @@ chromeTest('real Chrome: finds what only runs at run time, stays read-only, skip
     assert.ok(!app.log.some((l) => l.path === '/logout' || l.path === '/account/delete'), 'risky links followed');
     assert.ok(!app.log.some((l) => l.path === '/logo.png'), 'images are not downloaded');
     assert.ok(app.log.some((l) => l.path === '/about'), 'safe same-site link followed');
-    assert.deepEqual(r.browser.blockedWrites.map((w) => w.method), ['POST']);
+    assert.deepEqual(r.browser.blockedWrites.map((w) => w.method), ['POST', 'POST']);
+    assert.match(r.findings.find((f) => f.id === 'page-writes-on-load').detail, /\/api\/cart/);
     assert.equal(r.browser.offsiteNavigationsBlocked, 0);
 
     // Nothing secret or personal in any output format.

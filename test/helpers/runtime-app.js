@@ -48,6 +48,7 @@ await fetch(sb+"/rest/v1/products?select=id,title,price",{headers:{apikey:k,Auth
 await fetch("/api/team");
 await fetch("/api/settings");
 fetch("/api/track",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({event:"view",user_email:"x"})}).catch(()=>{});
+fetch("/api/cart",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({item:1,qty:1})}).catch(()=>{});
 const name=["feature","Ab12Cd34"].join("-")+".j"+"s";
 await import("/assets/"+name);
 document.getElementById("root").textContent="ready";`,
@@ -60,7 +61,7 @@ document.getElementById("root").textContent="ready";`,
     const u = new URL(req.url, 'http://x');
     log.push({ method: req.method, path: u.pathname });
     if (u.pathname === '/api/config') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url: sb, anon: fakes.supabaseAnon }));
-    if (u.pathname === '/api/track') return res.writeHead(200).end('ok');
+    if (u.pathname === '/api/track' || u.pathname === '/api/cart') return res.writeHead(200).end('ok');
     if (u.pathname === '/api/team') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ team: ROW_EMAILS.map((email, i) => ({ id: i, email, phone: '555-010' + i, role: 'member' })) }));
     if (u.pathname === '/api/settings') {
       // The classic mistake: echo whatever Origin asks, with credentials.
