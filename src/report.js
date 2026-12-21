@@ -57,7 +57,7 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   }
   for (const f of compact ? [] : shown) {
     const tag = SEV_LABEL[f.severity](`${f.severity.toUpperCase().padEnd(8)}`);
-    out.push(`  ${tag} ${bold(safe(f.title))}`);
+    out.push(`  ${tag} ${bold(safe(f.title))}${f.site ? dim(`  (${safe(f.site)})`) : ''}`);
     if (f.masked) out.push(`           ${dim('value')}  ${safe(f.masked)}${f.how && f.how !== 'plain' ? dim(`  (hidden as ${safe(f.how)})`) : ''}`);
     if (f.detail) out.push(`           ${dim('found')}  ${safe(f.detail)}`);
     if (f.location) out.push(`           ${dim('where')}  ${where(f.location)}${f.alsoAt?.length ? dim(` (+${f.alsoAt.length} more)`) : ''}`);
@@ -72,6 +72,12 @@ export function renderText(r, { verbose = false, compact = false } = {}) {
   const parts = ['critical', 'high', 'medium', 'low'].filter((k) => s[k]).map((k) => SEV_LABEL[k](`${s[k]} ${k}`));
   out.push(`  ${parts.length ? parts.join(dim(' · ')) : green('0 issues')}${hidden ? dim(` · ${hidden} info (use --verbose)`) : ''}`);
   const st = r.stats || {};
+  if (r.mode === 'monitor') {
+    for (const n of r.notes || []) out.push(dim(`  ${safe(n)}`));
+    out.push(dim(`  Checked ${safe(r.target)} in ${(r.durationMs / 1000).toFixed(1)}s. Only new findings are listed above.`));
+    out.push('');
+    return out.join('\n');
+  }
   if (r.mode === 'build') {
     out.push(dim(`  Checked ${st.files || 0} files (${safe(r.build?.framework || '')}: ${safe((r.build?.publicRoots || []).join(', '))}) offline in ${(r.durationMs / 1000).toFixed(1)}s.`));
     if (r.build?.skipped?.length) out.push(dim(`  Not scanned (server-only, never sent to browsers): ${safe(r.build.skipped.join(', '))}`));

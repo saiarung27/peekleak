@@ -181,3 +181,42 @@ test('SARIF from a folder scan uses repo-relative paths, stable fingerprints and
   assert.equal(s.runs[0].tool.driver.rules[res.ruleIndex].properties['security-severity'], '9.5');
   assert.ok(!out.text.includes(F.openai));
 });
+
+test('monitor: first run lists everything, then only new findings; fixed ones are named; state holds no secrets', { timeout: 60000 }, async () => {
+  const { startSampleApp } = await import('./helpers/sample-app.js');
+  const a = await startSampleApp({ kind: 'clean', seed: 3 });
+  const b = await startSampleApp({ kind: 'leaky', seed: 4 });
+  const dir = mkdtempSync(join(tmpdir(), 'pk-mon-'));
+  const cfg = join(dir, 'peekleak.json');
+  const state = join(dir, 'state.json');
+  writeFileSync(cfg, JSON.stringify({ targets: [{ url: a.url, name: 'marketing' }, { url: b.url, name: 'app' }], ignore: [{ id: 'exposed-git', reason: 'test: accepted for this run' }] }));
+  const args = ['monitor', '--config', cfg, '--state', state, '--no-browser', '--json'];
+  try {
+    let out = sink();
+    assert.equal(await main(args, { stdout: out, stderr: sink() }), 1, 'first run: leaky app fails');
+    let r = JSON.parse(out.text);
+    assert.equal(r.targets.length, 2);
+    assert.ok(r.targets.every((t) => t.firstRun));
+    assert.ok(r.findings.some((f) => f.site === 'app' && f.id === 'openai-key'));
+    assert.ok(!r.findings.some((f) => f.id === 'exposed-git'), 'suppression applies in monitor mode');
+
+    out = sink();
+    assert.equal(await main(args, { stdout: out, stderr: sink() }), 0, 'second run: nothing new');
+    r = JSON.parse(out.text);
+    assert.equal(r.findings.length, 0);
+
+    a.setFile('/assets/index-B7xQ2kLm.js', a.files['/assets/index-B7xQ2kLm.js'] + `\nconst x="${b.fakes.anthropic}";`);
+    b.setFile('/.env', undefined);
+    delete b.files['/.env'];
+    out = sink();
+    assert.equal(await main(args, { stdout: out, stderr: sink() }), 1, 'a new leak fails the run');
+    r = JSON.parse(out.text);
+    assert.deepEqual(r.findings.map((f) => `${f.site}:${f.id}`), ['marketing:anthropic-key']);
+    assert.ok(r.targets.find((t) => t.name === 'app').fixed.some((t) => /Environment file/.test(t)), 'the removed .env is reported as fixed');
+    const st = readFileSync(state, 'utf8');
+    for (const v of [b.fakes.openai, b.fakes.anthropic, b.fakes.supabaseServiceRole]) assert.ok(!st.includes(v), 'state file holds no secrets');
+  } finally {
+    await a.close();
+    await b.close();
+  }
+});

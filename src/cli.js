@@ -14,6 +14,8 @@ Usage
   ${NAME} <folder>               Before deploy: scan a build output (dist/, build/,
                                  .next/, .output/) offline; only what browsers get
   ${NAME} <url> --deep           Also test your backend rules (needs ownership proof)
+  ${NAME} monitor                Scan every site in .peekleak.json "targets" and report
+                                 only what is new since the last run (--state <file>)
   ${NAME} verify <url>           Show how to prove you own a site
   ${NAME} verify <url> --check   Check the proof is in place
   ${NAME} serve [--port 7878]    Open a local web page to run checks
@@ -71,6 +73,7 @@ export function parseArgs(argv) {
     else if (a.startsWith('--browser=')) o.browser = a.slice(10);
     else if (a === '--chrome') o.chromePath = next();
     else if (a === '--config') o.config = next();
+    else if (a === '--state') o.state = next();
     else if (a === '--sarif-file') o.sarifFile = next();
     else if (a === '--json-file') o.jsonFile = next();
     else if (a === '--summary-file') o.summaryFile = next();
@@ -101,7 +104,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     return 2;
   }
   const finish = (report) => {
-    if (report.findings) {
+    if (report.findings && report.mode !== 'monitor') {
       applyTriage(report, { config: o._config || loadConfig(o.config) });
       if (report.findings.length && !o.format && !o.verbose) report.notes.push(`To ignore a finding on purpose, run with --verbose to see its key and add it to .peekleak.json with a reason.`);
       if (o.writeBaseline) {
@@ -134,6 +137,15 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
       const { serve } = await import('./serve.js');
       await serve({ port: o.port || 7878, stdout });
       return 0;
+    }
+    if (o._[0] === 'monitor') {
+      if (!o._config.file) throw new Error(`monitor needs a config with a "targets" list: create .peekleak.json or pass --config <file>`);
+      const { monitor } = await import('./monitor.js');
+      const report = await monitor(o._config, {
+        statePath: o.state || '.peekleak-state.json',
+        scanOpts: { browser: o.browser === 'off' ? false : o.browser === 'on' ? 'required' : 'auto', chromePath: o.chromePath, maxPages: o.maxPages, allowHosts: o.allowHosts, budget: { maxRequests: o.maxRequests || 400, timeoutMs: (o.timeout || 15) * 1000 } },
+      });
+      return finish(report);
     }
     if (o._[0] === 'verify') {
       const url = o._[1];
