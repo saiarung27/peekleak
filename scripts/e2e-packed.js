@@ -3,14 +3,15 @@
 //   `peekleak` command, and `npx <tarball>`, against the local leaky sample app.
 // Nothing leaves this machine: the sample app and its mock backend are local.
 import { spawnSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const win = process.platform === 'win32';
+// Windows can only start .cmd shims through a shell; everything else runs directly.
 const run = (cmd, args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: win, ...opts });
+  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: win && /\.cmd$/i.test(cmd), ...opts });
   if (r.error) throw r.error;
   return r;
 };
@@ -32,7 +33,7 @@ try {
   console.log(`installed to ${bin}`);
 
   const v = run(bin, ['--version'], { cwd: work });
-  const pkg = JSON.parse(run(process.execPath, ['-p', 'JSON.stringify(require("./package.json"))'], { cwd: root }).stdout);
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(v.stdout.trim(), pkg.version, 'installed command reports the package version');
 
   // Start the leaky sample app (local only, with its mock backend) and wait
