@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      live_targets:
+        description: Space-separated URLs of sites you own to scan live with the real browser (leave empty for the normal CI run)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -110,3 +115,32 @@ jobs:
           # ajv-cli picks a parser from the file extension
           cp vite.sarif vite.sarif.json && cp next.sarif next.sarif.json
           npx --yes -p ajv-cli@5 -p ajv-formats@3 ajv validate --spec=draft7 --strict=false -c ajv-formats -s sarif-schema.json -d vite.sarif.json -d next.sarif.json
+
+  # Manual only: a live browser scan of sites the repository owner owns.
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_targets != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: live scans with the packed package and real Chrome
+        env:
+          TARGETS: ${{ inputs.live_targets }}
+          NO_COLOR: '1'
+        run: |
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          npm install -g --prefix "$RUNNER_TEMP/p" "$RUNNER_TEMP"/peekleak-*.tgz
+          for t in $TARGETS; do
+            echo "::group::$t ($(date -u +%H:%M:%S) UTC)"
+            "$RUNNER_TEMP/p/bin/peekleak" "$t" --browser on --max-pages 3 --verbose --fail-on none --json-file "live-$(echo "$t" | tr -c 'a-z0-9' _).json" || true
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-results
+          path: live-*.json
