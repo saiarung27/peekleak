@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      live_targets:
+        description: Space-separated URLs of sites you own to scan live with the real browser (leave empty for the normal CI run)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -36,6 +41,9 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm run lint
       - run: npm test
+        env:
+          # GitHub's runners ship Google Chrome: the real-browser tests must run, not skip.
+          PEEKLEAK_REQUIRE_CHROME: '1'
       - name: package contents (what npm publish would upload)
         run: npm run pack:check
       - name: end to end with the packed package (npm pack, global install, npx) against the local sample app
@@ -57,3 +65,92 @@ jobs:
           key: bench-${{ hashFiles('bench/packages.json') }}
       - name: precision and recall must stay at or above 99%
         run: npm run bench -- --check
+      - name: whole-app benchmark (real Chrome), precision and recall at or above 95%, zero writes
+        env:
+          PEEKLEAK_REQUIRE_CHROME: '1'
+        run: node bench/web.js --check --no-write
+
+  # The GitHub Action itself (uses: ./) on real Vite and Next.js builds with
+  # fake keys planted the way AI-built apps leak them.
+  action-on-real-builds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: build real apps (npm create vite, next build)
+        run: node scripts/real-builds.js "$RUNNER_TEMP/apps"
+      - name: pre-deploy check of the Vite build
+        id: vite
+        continue-on-error: true
+        uses: ./
+        with:
+          target: ${{ runner.temp }}/apps/vite-app/dist
+          sarif-file: vite.sarif
+      - name: pre-deploy check of the Next.js build
+        id: next
+        continue-on-error: true
+        uses: ./
+        with:
+          target: ${{ runner.temp }}/apps/next-app
+          sarif-file: next.sarif
+      - name: the action failed both builds for the right reasons
+        env:
+          VITE_CODE: ${{ steps.vite.outputs.exit-code }}
+          NEXT_CODE: ${{ steps.next.outputs.exit-code }}
+        run: |
+          set -e
+          test "$VITE_CODE" = 1 && test "$NEXT_CODE" = 1
+          jq -e '[.runs[0].results[].ruleId] | index("openai-key") and index("public-source-maps")' vite.sarif
+          jq -e '[.runs[0].results[].ruleId] | index("groq-key")' next.sarif
+          jq -e '[.runs[0].results[].ruleId] | (index("stripe-secret-key") | not) and (index("supabase-service-role") | not)' next.sarif
+          ! grep -q 'sk_live_\|sk-proj-[A-Za-z0-9_-]\{40\}' vite.sarif next.sarif
+      - name: the real Vite build served locally, scanned by URL with real Chrome
+        run: |
+          node scripts/serve-static.js "$RUNNER_TEMP/apps/vite-app/dist" 4173 &
+          sleep 1
+          set +e
+          node bin/peekleak.js http://127.0.0.1:4173 --browser on --json-file vite-url.json --fail-on high
+          code=$?
+          set -e
+          test "$code" = 1
+          jq -e '.browser.used and ([.findings[].id] | index("openai-key")) and ([.findings[].id] | index("public-source-maps"))' vite-url.json
+      - name: SARIF is valid against the SARIF 2.1.0 schema
+        run: |
+          curl -fsSL https://json.schemastore.org/sarif-2.1.0.json -o sarif-schema.json
+          # ajv-cli picks a parser from the file extension
+          cp vite.sarif vite.sarif.json && cp next.sarif next.sarif.json
+          npx --yes -p ajv-cli@5 -p ajv-formats@3 ajv validate --spec=draft7 --strict=false -c ajv-formats -s sarif-schema.json -d vite.sarif.json -d next.sarif.json
+
+  # Manual only: a live browser scan of sites the repository owner owns.
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_targets != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: live scans with the packed package and real Chrome
+        env:
+          TARGETS: ${{ inputs.live_targets }}
+          NO_COLOR: '1'
+        run: |
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          npm install -g --prefix "$RUNNER_TEMP/p" "$RUNNER_TEMP"/peekleak-*.tgz
+          for t in $TARGETS; do
+            echo "::group::$t ($(date -u +%H:%M:%S) UTC)"
+            "$RUNNER_TEMP/p/bin/peekleak" "$t" --browser on --max-pages 3 --verbose --fail-on none --json-file "live-$(echo "$t" | tr -c 'a-z0-9' _).json" || true
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-results
+          path: live-*.json

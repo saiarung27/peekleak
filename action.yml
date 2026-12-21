@@ -1,0 +1,91 @@
+name: peekleak
+description: Find leaked API keys, open Supabase/Firebase data and public .env/.git in a build folder before deploy, or on a live preview URL. Read-only.
+author: Sai Arun Gunuganti
+branding:
+  icon: eye
+  color: red
+
+inputs:
+  target:
+    description: A build output folder (dist, build, .next, .output) to check before deploy, or the URL of a deployed site or preview you own.
+    required: true
+  fail-on:
+    description: Fail the job when a finding is this severe or worse (critical, high, medium, low, info, none).
+    default: high
+  browser:
+    description: For URLs, load the app in headless Chrome to see what it fetches at run time (auto, on, off). GitHub's runners include Chrome.
+    default: auto
+  baseline:
+    description: Path to a baseline file; only findings not in it are reported and can fail the job.
+    default: ''
+  config:
+    description: Path to a suppression file (default .peekleak.json if present).
+    default: ''
+  sarif-file:
+    description: Where to write SARIF results.
+    default: peekleak.sarif
+  upload-sarif:
+    description: "Upload results to GitHub code scanning (needs security-events write permission; free for public repositories)."
+    default: 'false'
+  args:
+    description: Extra command-line arguments.
+    default: ''
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF file.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  exit-code:
+    description: 0 clean, 1 findings at or above fail-on, 2 error.
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Node 22 or newer
+      id: node
+      shell: bash
+      run: |
+        major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+        if [ "$major" -ge 22 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+    - if: steps.node.outputs.ok != 'true'
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+    - name: peekleak
+      id: scan
+      shell: bash
+      env:
+        PK_TARGET: ${{ inputs.target }}
+        PK_FAIL_ON: ${{ inputs.fail-on }}
+        PK_BROWSER: ${{ inputs.browser }}
+        PK_BASELINE: ${{ inputs.baseline }}
+        PK_CONFIG: ${{ inputs.config }}
+        PK_SARIF: ${{ inputs.sarif-file }}
+        PK_ARGS: ${{ inputs.args }}
+      # Runs peekleak from this action's own checkout: no npm install, no dependencies.
+      run: |
+        set +e
+        cmd=(node "$GITHUB_ACTION_PATH/bin/peekleak.js" "$PK_TARGET" --fail-on "$PK_FAIL_ON" --browser "$PK_BROWSER" --sarif-file "$PK_SARIF")
+        [ -n "$PK_BASELINE" ] && cmd+=(--baseline "$PK_BASELINE")
+        [ -n "$PK_CONFIG" ] && cmd+=(--config "$PK_CONFIG")
+        [ -n "$GITHUB_STEP_SUMMARY" ] && cmd+=(--summary-file "$GITHUB_STEP_SUMMARY")
+        # shellcheck disable=SC2206
+        [ -n "$PK_ARGS" ] && cmd+=($PK_ARGS)
+        NO_COLOR=1 "${cmd[@]}"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "sarif-file=$PK_SARIF" >> "$GITHUB_OUTPUT"
+        exit 0
+    - if: inputs.upload-sarif == 'true' && hashFiles(inputs.sarif-file) != ''
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: peekleak
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        if [ "$CODE" = "1" ]; then echo "::error title=peekleak::Findings at or above the fail-on level. See the log or the job summary."; exit 1; fi
+        if [ "$CODE" != "0" ]; then echo "::error title=peekleak::The scan could not run (exit $CODE)."; exit "$CODE"; fi

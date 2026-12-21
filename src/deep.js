@@ -54,14 +54,21 @@ async function deepSupabase(project, codeNames, budget) {
     if (n === 0) empty.push(t);
     else readable.push({ table: t, rows: n });
   }
+  // Column names come from the same public API description; no rows are read.
+  const PERSONAL = /^(e?-?mail|email_address|phone|phone_number|mobile|address|street|zip|postcode|postal_code|ssn|dob|date_of_birth|birth_?date|password|password_hash|passwd|secret|token|api_?key|access_token|refresh_token|stripe_customer_id|card|iban|salary|ip|ip_address|first_name|last_name|full_name)$/i;
+  const columnsOf = (t) => Object.keys(specJson?.definitions?.[t]?.properties || {}).slice(0, 60);
   for (const t of readable) {
+    const cols = columnsOf(t.table);
+    const personal = cols.filter((c) => PERSONAL.test(c));
     out.push({
       id: 'supabase-table-readable',
       kind: 'deep',
       severity: 'critical',
       confidence: 'high',
       title: `Supabase table "${t.table}" is readable by anyone`,
-      detail: t.rows == null ? 'Rows come back with only the public key.' : `${t.rows} row${t.rows === 1 ? '' : 's'} come back with only the public key.`,
+      detail: (t.rows == null ? 'Rows come back with only the public key.' : `${t.rows} row${t.rows === 1 ? '' : 's'} come back with only the public key.`) + (cols.length ? ` Columns: ${cols.slice(0, 12).join(', ')}${cols.length > 12 ? ', …' : ''}.` : '') + (personal.length ? ` Personal-looking: ${personal.join(', ')}.` : ''),
+      rows: t.rows,
+      columns: cols,
       why: 'Anyone who opens your site has this key, so anyone can download this table.',
       fix: `Turn on Row Level Security for "${t.table}" (alter table ${t.table} enable row level security;) and add policies that only return a user's own rows.`,
       location: { source: `${base}/rest/v1/${t.table}` },
@@ -204,9 +211,15 @@ function liveKey(provider, s) {
   return { id: 'secret-confirmed-live', replaces: s.fingerprint, kind: 'deep', severity: 'critical', confidence: 'high', title: `${provider} API key, and it still works`, detail: `${s.masked} answered a free "list models" call just now.`, why: 'It is usable right now by anyone who views your site, on your bill.', fix: 'Revoke it in the provider dashboard now, then move the call to a server.', location: s.location };
 }
 
-export async function runDeep({ files, supabase, firebase, secrets, siteOrigin, budget, endpoints = {} }) {
+export async function runDeep({ files, supabase, firebase, secrets, siteOrigin, budget, endpoints = {}, observed = null }) {
   const ep = { ...DEFAULT_ENDPOINTS, ...endpoints };
   const codeNames = supabaseNamesFromCode(files);
+  // Names the browser saw the app use at run time, which the code may build dynamically.
+  if (observed) {
+    codeNames.tables = [...new Set([...codeNames.tables, ...(observed.supabaseTables || [])])];
+    codeNames.buckets = [...new Set([...codeNames.buckets, ...(observed.storageBuckets || [])])];
+    firebase = { ...firebase, collections: [...new Set([...(firebase.collections || []), ...(observed.firestoreCollections || [])])] };
+  }
   const findings = [];
   let tablesTested = 0;
   for (const p of supabase) {

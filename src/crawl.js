@@ -127,6 +127,39 @@ export function parseSourceMap(text) {
 const isLibrary = (p) => /node_modules|^webpack\/|\(webpack\)|^vite\/|\/@vite\/|\.vite\/deps|\/next\/dist\//.test(p);
 
 /**
+ * Find, fetch and parse the source map of one script, adding the map to
+ * `result.sourceMaps` and its own (non-library) sources to `result.files`.
+ * `res` only needs `headers.get()` (for the SourceMap header).
+ */
+export async function ingestSourceMap(u, text, res, { budget, scope, mapsSeen, result }) {
+  const ref = sourceMapRef(text, res, u) || `${u.split('?')[0]}.map`;
+  if (mapsSeen.has(ref)) return;
+  mapsSeen.add(ref);
+  let mapText = null;
+  let mapUrl = ref;
+  if (ref.startsWith('data:')) {
+    const b = /^data:[^,]*;base64,(.*)$/.exec(ref);
+    try {
+      mapText = b ? Buffer.from(b[1], 'base64').toString('utf8') : decodeURIComponent(ref.replace(/^data:[^,]*,/, ''));
+    } catch {
+      mapText = null; // malformed percent-encoding in a hostile data: URL
+    }
+    mapUrl = `${u} (inline source map)`;
+  } else if (scope(ref)) {
+    const mr = await get(ref, { budget, allowRedirect: scope });
+    if (mr.ok && mr.text.trimStart().startsWith('{')) mapText = mr.text;
+  }
+  if (!mapText) return;
+  const sm = parseSourceMap(mapText);
+  if (!sm) return;
+  const own = sm.sources.filter((s) => !isLibrary(s.path));
+  result.sourceMaps.push({ url: mapUrl, total: sm.sources.length, own: own.map((s) => s.path), withContent: own.filter((s) => s.content).length });
+  for (const s of own) {
+    if (s.content) result.files.push({ url: `${mapUrl} → ${s.path}`, kind: 'source', text: s.content });
+  }
+}
+
+/**
  * Crawl a site the way a browser would: the page, its scripts, the scripts they
  * import, and any published source maps. Only same-site URLs are fetched.
  */
@@ -170,31 +203,7 @@ export async function crawl(target, { budget, extraHosts = [], maxJs = 250, onPr
       onProgress({ type: 'js', url: u });
       result.files.push({ url: u, kind: 'js', text: res.text, truncated: res.truncated });
       for (const d of discoverFromJs(res.text, u)) enqueue(d);
-      const ref = sourceMapRef(res.text, res, u) || `${u.split('?')[0]}.map`;
-      if (mapsSeen.has(ref)) continue;
-      mapsSeen.add(ref);
-      let mapText = null;
-      let mapUrl = ref;
-      if (ref.startsWith('data:')) {
-        const b = /^data:[^,]*;base64,(.*)$/.exec(ref);
-        try {
-          mapText = b ? Buffer.from(b[1], 'base64').toString('utf8') : decodeURIComponent(ref.replace(/^data:[^,]*,/, ''));
-        } catch {
-          mapText = null; // malformed percent-encoding in a hostile data: URL
-        }
-        mapUrl = `${u} (inline source map)`;
-      } else if (scope(ref)) {
-        const mr = await get(ref, { budget, allowRedirect: scope });
-        if (mr.ok && mr.text.trimStart().startsWith('{')) mapText = mr.text;
-      }
-      if (!mapText) continue;
-      const sm = parseSourceMap(mapText);
-      if (!sm) continue;
-      const own = sm.sources.filter((s) => !isLibrary(s.path));
-      result.sourceMaps.push({ url: mapUrl, total: sm.sources.length, own: own.map((s) => s.path), withContent: own.filter((s) => s.content).length });
-      for (const s of own) {
-        if (s.content) result.files.push({ url: `${mapUrl} → ${s.path}`, kind: 'source', text: s.content });
-      }
+      await ingestSourceMap(u, res.text, res, { budget, scope, mapsSeen, result });
     }
   };
   // Workers pick up new queue items as they are discovered; loop until stable.
@@ -203,5 +212,7 @@ export async function crawl(target, { budget, extraHosts = [], maxJs = 250, onPr
   }
   result.jsCount = jsCount;
   result.thirdParty = [...result.thirdParty];
+  result.mapsSeen = mapsSeen;
+  result.scope = scope;
   return result;
 }

@@ -79,7 +79,7 @@ function toHeaders(raw) {
 }
 
 /** Open a CONNECT tunnel through an HTTP(S) proxy and return the raw socket. */
-function tunnel(proxy, host, port, timeoutMs) {
+export function tunnel(proxy, host, port, timeoutMs) {
   return new Promise((resolve, reject) => {
     const mod = proxy.protocol === 'https:' ? https : http;
     const headers = { host: `${host}:${port}` };

@@ -20,9 +20,9 @@ Out of scope: attackers with credentials, server-side vulnerabilities (injection
 
 | Attacker step | Passive check | Deep check (owner only) |
 |---|---|---|
-| 1. Read what the site serves | Secrets in HTML, scripts, imported chunks and source maps; 40 commonly exposed files; source map exposure | none needed |
+| 1. Read what the site serves | Secrets in HTML, scripts, imported chunks and source maps; 40 commonly exposed files; source map exposure. With a browser: scripts and data the app loads at run time on up to 8 same-site pages; rows and personal fields its requests return to an anonymous visitor | Rebuild an exposed `.git` (all file versions, commit messages) |
 | 2. Use keys found there | Format and validity checks on the key itself (checksums, JWT role, markers) | Gemini answers the Google key (with a forged `Referer` when needed); OpenAI/Anthropic keys still work (free "list models" call) |
-| 3. Talk to the backend directly | Finds the Supabase project and Firebase config the app uses | Tables readable with the anon key (row count only), callable functions, listable buckets, open sign-up; Firebase RTDB root, Firestore collections, Storage listing |
+| 3. Talk to the backend directly | Finds the Supabase project and Firebase config the app uses; maps the API endpoints the app calls | Tables readable with the anon key (row count and column names only), callable functions, listable buckets, open sign-up; Firebase RTDB root, Firestore collections, Storage listing; CORS that echoes any origin with credentials; GraphQL introspection (GET); anonymous GET to code-only endpoints that don't look like actions |
 
 ## Risks the tool itself creates, and how it handles them
 
@@ -30,7 +30,13 @@ Out of scope: attackers with credentials, server-side vulnerabilities (injection
 
 **It could leak the secrets it finds.** Reports go to terminals, CI logs, SARIF uploads and screenshots. So no output format ever contains a full secret: values are masked to a short prefix, the last four characters, the length and a 12-character SHA-256 fingerprint. A property test renders text, compact, verbose, JSON and SARIF reports for 40 random seeds and fails if any planted secret appears. The raw value is dropped from findings before they leave the scanner.
 
-**It could hurt the site it scans.** Request budget (400), byte budget (120 MB), per-file cap (15 MB, streamed and cut off), per-request timeout (15 s), overall deadline (2 min), 6 parallel workers. Only `GET` and `HEAD`.
+**The browser could act on the site.** A real browser runs the site's JavaScript, which may try to write (analytics, tracking, an auto-save). Every request is paused through the DevTools Fetch domain: `GET`, `HEAD` and `OPTIONS` continue; anything else is recorded (URL, method, body size, top-level JSON keys, never values) and failed before it leaves the browser. Navigation is limited to same-site links that don't look like logout, delete, reset or unsubscribe; nothing is clicked, typed or submitted; downloads and dialogs are refused; images, fonts and media are not fetched. A tested property: the sample apps' logs show no non-read request after a browser scan.
+
+**The browser could reach the user's network.** Chrome resolves names and opens sockets itself, so the guarded lookup in `net.js` would not see its traffic. Chrome is therefore started with peekleak's egress proxy as its only route (`--proxy-server`, `--proxy-bypass-list=<-loopback>` so loopback goes through it too, `--host-resolver-rules=MAP * ~NOTFOUND` so it resolves nothing itself, QUIC off, WebRTC limited to proxied UDP). The proxy applies the same private-address guard (connecting to exactly the address it checked), the byte budget and a connection cap, and requires a random per-scan credential that only peekleak's browser has, so other local programs can't use it. The DevTools connection is a pipe, not a TCP port, so no web page or local program can attach to the browser. Tested with real Chrome on Linux, macOS and Windows in CI: a scan of a private address with private targets disallowed sends the private server no request at all.
+
+**Rebuilt sources could escape onto disk.** `--save-sources` writes paths chosen by the site (source map entries, file names in a `.git`). Paths are reduced to safe relative paths (no `..`, absolute paths, drive letters, control characters or reserved Windows names) and every write is checked to stay inside the chosen folder.
+
+**It could hurt the site it scans.** Request budget (400, shared by the crawler, the browser and deep checks), byte budget (120 MB, including browser traffic), per-file cap (15 MB, streamed and cut off), per-request timeout (15 s), overall deadline (2 min; the browser phase at most 90 s), 6 parallel workers. peekleak's own requests are only `GET` and `HEAD`.
 
 **It could be tricked into scanning something else.** Redirects are followed only within the same site. Scripts from other hosts are listed, not fetched, unless the user passes `--allow-host`. Only `http` and `https` URLs are accepted.
 
@@ -46,8 +52,14 @@ Out of scope: attackers with credentials, server-side vulnerabilities (injection
 
 **Ownership tokens could be stolen.** Tokens are random (18 bytes), per origin, stored in the user's config folder (`~/.config/peekleak`, or `PEEKLEAK_HOME`). Stealing one only lets someone run read-only deep checks against a site whose owner published it.
 
+**Pre-deploy folder scans** read local files only and make no network requests. Symbolic links are not followed, so a link in a build folder can't pull in files from elsewhere.
+
+**Monitoring state** stores finding keys (rule plus a 12-character fingerprint, or rule plus path) and titles; never secret values.
+
 ## Residual risks
 
 - A determined attacker can run deep checks without the gate. The checks reveal counts and whether access is open, which an attacker can learn with a few `curl` commands anyway.
 - A false "nothing found" can make someone feel safe. The report says so on clean results and the README has a "What this can't see" section.
+- A browser scan loads third-party resources the page includes (analytics, CDNs, the app's backend), exactly as any visitor's browser would. Those services see a visit from the scanning machine.
+- Deep API checks send one `GET` to endpoints found only in code. The action-word filter skips paths that look like they do something, but a badly designed API that changes state on a plain `GET` with an innocent-looking path could still be triggered. This runs only after ownership is proven.
 - Key validity checks (deep mode) send the found key to its provider. That is the provider the key belongs to, over HTTPS, and only for sites the user has proven they own.
