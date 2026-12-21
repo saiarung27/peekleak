@@ -268,7 +268,8 @@ chromeTest('real Chrome + deep: API map, personal data to anonymous visitors, CO
     assert.match(r.findings.find((f) => f.id === 'api-personal-data-anonymous').detail, /email, phone/);
     assert.ok(!app.log.some((l) => l.path === '/api/send-reminders'), 'action-like endpoint never called');
     assert.ok(!app.log.some((l) => !['GET', 'HEAD'].includes(l.method)), 'read-only');
-    assert.ok(r.api.endpoints.some((e) => e.method === 'POST' && e.url.endsWith('/graphql')), 'the blocked POST is in the API map');
+    assert.ok(r.api.endpoints.some((e) => e.method === 'POST' && e.url.endsWith('/api/track')), 'the blocked POST is in the API map');
+    assert.ok(r.api.endpoints.some((e) => e.url.endsWith('/graphql')), 'an endpoint only referenced in code is in the API map');
     const out = renderJson(r);
     for (const v of ROW_EMAILS) assert.ok(!out.includes(v));
   } finally {
