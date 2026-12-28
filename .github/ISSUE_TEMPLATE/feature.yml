@@ -1,0 +1,11 @@
+name: Feature request
+description: A leak type, provider, or workflow peekleak should cover
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: The problem, description: "What leak or workflow is not covered today?"}
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes: {label: Proposed behavior}
