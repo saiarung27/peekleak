@@ -1,5 +1,8 @@
 # peekleak
 
+[![CI](https://github.com/saiarung27/peekleak/actions/workflows/ci.yml/badge.svg)](https://github.com/saiarung27/peekleak/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **See what an attacker can see from your app's web address, and stop leaks before you deploy.**
 
 You built an app with Lovable, Bolt, v0, Cursor or Replit, wired it to Supabase or Firebase, maybe called OpenAI or Gemini from the page, and shipped it. peekleak opens your site the way a visitor's browser does, runs its JavaScript, follows its links, and tells you in plain words what is sitting in view: API keys in the code, rows of your database sent to every visitor, a public `.env` or `.git`, source maps with your code in them, an API that hands personal data to anyone. Prove you own the site and it checks whether your tables, storage, GraphQL schema and AI keys actually answer strangers. Point it at your build folder and it catches the same leaks before they ship.
