@@ -150,7 +150,7 @@ jobs:
             "$RUNNER_TEMP/p/bin/peekleak" "$t" --browser on --max-pages 3 --verbose --fail-on none --json-file "live-$(echo "$t" | tr -c 'a-z0-9' _).json" || true
             echo "::endgroup::"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: live-results
           path: live-*.json
